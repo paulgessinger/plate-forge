@@ -107,6 +107,7 @@
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/utils/BufferGeometryUtils.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/opentype.js@1.3.4/dist/opentype.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/fflate@0.8.2/umd/index.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/clipper-lib@6.4.2/clipper.js"></script>
 <script type="module">
 const { OrbitControls } = THREE;
 const { mergeVertices } = THREE.BufferGeometryUtils;
@@ -131,7 +132,7 @@ const DEFAULTS = {
   topText: 'OLYMPIC', bottomText: 'OLYMPIC', bottomFacing: 'out',
   smallTop: '{lb}LBS', smallBottom: '{kg}KG',
   labels: true, label1: '{w}', label2: '{UNIT}', labelOrient: 'upright',
-  font: 'montserrat-600', textScale: 44, smallTextScale: 38, labelScale: 30, labelMatchWidth: true, letterSpacing: 0.4, rimGap: 1.2, textHeight: 0.4, smallTextHeight: 0.2, autoFit: true, bendText: true,
+  font: 'montserrat-600', textScale: 44, smallTextScale: 38, labelScale: 30, labelMatchWidth: true, letterSpacing: 0.4, embolden: 0.15, lineWidth: 0.42, rimGap: 1.2, textHeight: 0.4, smallTextHeight: 0.2, autoFit: true, bendText: true,
   diameter: 45, smallDiameter: 22, holeD: 8, hubD: 17, rimW: 1.5, relief: 0.6, smallHubD: 10, smallRimW: 1, smallRelief: 0.3, smallHubBevel: 0.3, smallRimBevelIn: 0.3, smallRimBevelOut: 0, hubBevel: 0.5, rimBevelIn: 0.5, rimBevelOut: 0.25, chamfer: 0.3, doubleSided: false,
   tMode: 'linear', tBase: 2, tPerKg: 0.2, smallTBase: 2.5, smallTPerKg: 0.4, volPerKg: 430, tFixed: 5, tMin: 1.6,
   plateColor: '#3550d8', textColor: '#ffffff',
@@ -179,6 +180,8 @@ const SCHEMA = [
     { k: 'textScale', label: 'Arc text height (% of ring)', type: 'number', step: 1, min: 10, max: 95, show: isBumper },
     { k: 'smallTextScale', label: 'Arc text height (% of ring)', type: 'number', step: 1, min: 10, max: 95, show: (p) => !isBumper(p) },
     { k: 'labelScale', label: 'Label height (% of ring)', type: 'number', step: 1, min: 10, max: 60, show: isBumper },
+    { k: 'embolden', label: 'Embolden strokes (mm per side)', type: 'number', step: 0.05, min: 0 },
+    { k: 'lineWidth', label: 'Nozzle line width (mm)', type: 'number', step: 0.01, min: 0.1 },
     { k: 'letterSpacing', label: 'Letter spacing (mm)', type: 'number', step: 0.1 },
     { k: 'rimGap', label: 'Text ↔ rim bevel gap (mm)', type: 'number', step: 0.1, min: 0 },
     { k: 'textHeight', label: 'Text raise (mm)', type: 'number', step: 0.1, min: 0.1, show: isBumper },
@@ -333,7 +336,7 @@ function inside(pt, c) {
   return ins;
 }
 // Orientation-agnostic: nesting depth decides outer vs hole.
-function contoursToShapes(contours) {
+function contoursToShapes(contours, grow = 0) {
   const items = contours.map((c) => ({ c, a: Math.abs(signedArea(c)), parent: null, depth: 0 })).filter((i) => i.a > 1e-6);
   items.sort((a, b) => b.a - a.a);
   for (let i = 0; i < items.length; i++) {
@@ -344,10 +347,46 @@ function contoursToShapes(contours) {
       }
     }
   }
+  if (grow > 0 && window.ClipperLib) return offsetShapes(items, grow);
   const shapes = new Map();
   for (const it of items) if (it.depth % 2 === 0) shapes.set(it, new THREE.Shape(it.c.map((p) => new THREE.Vector2(p[0], p[1]))));
   for (const it of items) if (it.depth % 2 === 1 && shapes.has(it.parent)) shapes.get(it.parent).holes.push(new THREE.Path(it.c.map((p) => new THREE.Vector2(p[0], p[1]))));
   return [...shapes.values()];
+}
+
+// Embolden: grow every outline by `grow` mm (round joins). Overlapping glyphs merge cleanly.
+function offsetShapes(items, grow) {
+  const S = 1e4, CL = ClipperLib;
+  const paths = items.map((it) => {
+    const path = it.c.map(([x, y]) => ({ X: Math.round(x * S), Y: Math.round(y * S) }));
+    if (CL.Clipper.Orientation(path) !== (it.depth % 2 === 0)) path.reverse(); // outers positive, holes negative
+    return path;
+  });
+  const co = new CL.ClipperOffset(2, 0.01 * S);
+  co.AddPaths(paths, CL.JoinType.jtRound, CL.EndType.etClosedPolygon);
+  const tree = new CL.PolyTree();
+  co.Execute(tree, grow * S);
+  const v2 = (path) => path.map((q) => new THREE.Vector2(q.X / S, q.Y / S));
+  const shapes = [];
+  const walk = (node) => {
+    for (const outer of node.Childs()) {
+      if (outer.Contour().length < 3) continue;
+      const sh = new THREE.Shape(v2(outer.Contour()));
+      for (const hole of outer.Childs()) {
+        if (hole.Contour().length >= 3) sh.holes.push(new THREE.Path(v2(hole.Contour())));
+        walk(hole); // islands inside holes
+      }
+      shapes.push(sh);
+    }
+  };
+  walk(tree);
+  return shapes;
+}
+// Stroke width as a fraction of cap height, from the font's "I" stem.
+function stemRatio(font) {
+  if (font._stem) return font._stem;
+  const b = font.charToGlyph('I').getBoundingBox();
+  return (font._stem = (b.x2 - b.x1) / capHeightUnits(font) || 0.18);
 }
 
 // ---------------------------------------------------------------- plate geometry
@@ -428,7 +467,7 @@ function buildText(p, font, faceZ, t) {
 
   // weight labels (laid out once; arc text is fitted around them)
   const labelContours = [];
-  let labelHalf = 0;
+  let labelHalf = 0, labelMinH = Infinity;
   if (isBumper(p) && p.labels) {
     const lines = [fillTemplate(p.label1, p), fillTemplate(p.label2, p)].map((s) => s.trim()).filter(Boolean);
     if (lines.length) {
@@ -448,6 +487,7 @@ function buildText(p, font, faceZ, t) {
       let B = build(lc);
       const radialExt = p.labelOrient === 'upright' ? B.W : B.H;
       if (radialExt > ringW * 0.92) { lc *= ringW * 0.92 / radialExt; B = build(lc); }
+      labelMinH = Math.min(...B.hs);
       const tangExt = p.labelOrient === 'upright' ? B.H : B.W;
       labelHalf = Math.atan2(tangExt / 2, rc);
       for (const side of [-1, 1]) {
@@ -506,10 +546,15 @@ function buildText(p, font, faceZ, t) {
   }
   if (!A.fits) warnings.push(labelHalf > 0 ? 'Arc text runs into the weight labels — reduce text height or letter spacing, or shorten the text.' : 'Top and bottom arc texts overlap — reduce text height or letter spacing.');
   if (rEdge - capH < rIn - 0.3) warnings.push('Arc text reaches the hub ring — reduce text height or the gap to the rim.');
+  // Printability: strokes narrower than two extrusion lines get dropped or fragmented by slicers.
+  const minStroke = 2 * p.lineWidth, stem = stemRatio(font);
+  const arcStroke = stem * capH + 2 * p.embolden, labStroke = stem * labelMinH + 2 * p.embolden;
+  if (A.contours.length && arcStroke < minStroke) warnings.push(`Arc text strokes are ≈${fmt(arcStroke, 2)} mm — under two ${p.lineWidth} mm lines, so the slicer may drop parts of letters. Increase text height or Embolden, or pick a bolder font.`);
+  if (labelContours.length && labStroke < minStroke) warnings.push(`Weight label strokes are ≈${fmt(labStroke, 2)} mm — under two ${p.lineWidth} mm lines, so the slicer may drop parts. Increase label height or Embolden, or pick a bolder font.`);
   const contours = [...A.contours, ...labelContours];
 
   if (!contours.length) return { geo: null, warnings };
-  const front = extrudeShapes(contoursToShapes(contours), isBumper(p) ? p.textHeight : p.smallTextHeight);
+  const front = extrudeShapes(contoursToShapes(contours, p.embolden), isBumper(p) ? p.textHeight : p.smallTextHeight);
   front.translate(0, 0, faceZ);
   let geo = front;
   if (p.doubleSided) {
