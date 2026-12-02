@@ -14,7 +14,7 @@ Pages by `.github/workflows/pages.yml` on every push to `main`.
 Run locally:
 
 ```sh
-cd site && python3 -m http.server
+just serve        # or: python3 -m http.server --directory site
 ```
 
 Fonts in `site/fonts/` come from [Fontsource](https://fontsource.org) and are
