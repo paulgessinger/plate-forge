@@ -168,7 +168,7 @@ const SCHEMA = [
     { k: 'labels', label: 'Weight labels at 3 and 9 o\'clock', type: 'check', show: isBumper },
     { k: 'label1', label: 'Label line 1', type: 'text', show: (p) => isBumper(p) && p.labels },
     { k: 'label2', label: 'Label line 2', type: 'text', show: (p) => isBumper(p) && p.labels },
-    { hint: 'Placeholders: {w} weight as entered · {unit}/{UNIT} kg or KG · {kg} · {lb} (converted, 1 decimal)' },
+    { hint: 'Placeholders: {w} weight as entered · {unit}/{UNIT} kg or KG · {kg} · {lb} (truncated to 1 decimal)' },
     { k: 'labelOrient', label: 'Label orientation', type: 'select', show: (p) => isBumper(p) && p.labels, options: [['upright', 'Upright'], ['out', 'Radial, top outward'], ['in', 'Radial, top inward']] },
     { k: 'bottomFacing', label: 'Bottom arc letters', type: 'select', options: [['out', 'Tops outward (symmetric)'], ['in', 'Tops inward (readable)']] },
     { k: 'font', label: 'Font', type: 'select', options: [...Object.entries(FONTS).map(([k, v]) => [k, v[0]]), ['custom', 'Custom (upload)…']] },
@@ -226,7 +226,7 @@ function fillTemplate(s, p) {
   return String(s ?? '')
     .replaceAll('{w}', fmt(p.weight))
     .replaceAll('{unit}', p.unit).replaceAll('{UNIT}', p.unit.toUpperCase())
-    .replaceAll('{kg}', fmt(kg, 2)).replaceAll('{lb}', fmt(lb, 1));
+    .replaceAll('{kg}', fmt(kg, 2)).replaceAll('{lb}', fmt(Math.floor(lb * 10 + 1e-9) / 10, 1)); // truncated, as printed on real plates (1.25 kg → 2.7 lb)
 }
 const plateDiameter = (p) => isBumper(p) ? p.diameter : p.smallDiameter;
 // Face profile per style; text margin is tighter on the small change plates.
