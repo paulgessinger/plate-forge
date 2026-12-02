@@ -131,7 +131,7 @@ const DEFAULTS = {
   topText: 'OLYMPIC', bottomText: 'OLYMPIC', bottomFacing: 'out',
   smallTop: '{lb}LBS', smallBottom: '{kg}KG',
   labels: true, label1: '{w}', label2: '{UNIT}', labelOrient: 'upright',
-  font: 'montserrat-600', textScale: 44, labelScale: 30, letterSpacing: 0.4, textOffset: 0.6, textHeight: 0.4, autoFit: true,
+  font: 'montserrat-600', textScale: 44, labelScale: 30, letterSpacing: 0.4, textOffset: 0.6, textHeight: 0.4, autoFit: true, bendText: true,
   diameter: 44, smallDiameter: 22, holeD: 10, hubD: 17, rimW: 1.5, relief: 0.6, hubBevel: 0.5, rimBevelIn: 0.5, rimBevelOut: 0.25, chamfer: 0.3, doubleSided: false,
   tMode: 'linear', tBase: 2, tPerKg: 0.2, volPerKg: 430, tFixed: 5, tMin: 1.6,
   plateColor: '#3550d8', textColor: '#ffffff',
@@ -173,6 +173,7 @@ const SCHEMA = [
     { k: 'bottomFacing', label: 'Bottom arc letters', type: 'select', options: [['out', 'Tops outward (symmetric)'], ['in', 'Tops inward (readable)']] },
     { k: 'font', label: 'Font', type: 'select', options: [...Object.entries(FONTS).map(([k, v]) => [k, v[0]]), ['custom', 'Custom (upload)…']] },
     { k: '_fontfile', label: 'Font file (.ttf/.otf/.woff)', type: 'file', show: (p) => p.font === 'custom' },
+    { k: 'bendText', label: 'Bend letters along the arc (off: rigid letters)', type: 'check' },
     { k: 'autoFit', label: 'Auto-shrink arc text if it collides', type: 'check' },
     { k: 'textScale', label: 'Arc text height (% of ring)', type: 'number', step: 1, min: 10, max: 95 },
     { k: 'labelScale', label: 'Label height (% of ring)', type: 'number', step: 1, min: 10, max: 60, show: isBumper },
@@ -289,9 +290,11 @@ function layoutLine(font, text, capH, spacing, subdiv = 0) {
   const size = capH * font.unitsPerEm / capHeightUnits(font);
   const scale = size / font.unitsPerEm;
   const glyphs = font.stringToGlyphs(text);
-  let x = 0; const contours = [];
+  let x = 0; const contours = [], centres = [];
   glyphs.forEach((g, i) => {
-    contours.push(...pathToContours(g.getPath(x, 0, size).commands));
+    const cs = pathToContours(g.getPath(x, 0, size).commands);
+    contours.push(...cs);
+    for (const _ of cs) centres.push(x + g.advanceWidth * scale / 2);
     x += g.advanceWidth * scale;
     if (i < glyphs.length - 1) x += font.getKerningValue(g, glyphs[i + 1]) * scale + spacing;
   });
@@ -300,7 +303,8 @@ function layoutLine(font, text, capH, spacing, subdiv = 0) {
   if (!contours.length) return { contours: [], width: 0 };
   const cx = (minX + maxX) / 2;
   const centred = contours.map((c) => c.map((p) => [p[0] - cx, p[1]]));
-  return { contours: subdiv ? centred.map((c) => subdivide(c, subdiv)) : centred, width: maxX - minX };
+  // centres[i]: x of the glyph that contour i belongs to (for rigid per-letter placement)
+  return { contours: subdiv ? centred.map((c) => subdivide(c, subdiv)) : centred, centres: centres.map((v) => v - cx), width: maxX - minX };
 }
 
 // ---------------------------------------------------------------- 2D polygon utils
@@ -443,12 +447,24 @@ function buildText(p, font, faceZ, t) {
     const contours = [], spans = [];
     const arc = (text, centre, facing) => {
       if (!text) return 0;
-      const L = layoutLine(font, text, capH, spacing, 0.3); // subdivide so straight strokes bend with the arc
-      for (const c of L.contours) contours.push(c.map(([x, y]) => {
-        const a = facing === 'out' ? centre - x / rc : centre + x / rc;
-        const r = facing === 'out' ? rc - capH / 2 + y : rc + capH / 2 - y;
-        return [r * Math.cos(a), r * Math.sin(a)];
-      }));
+      const out = facing === 'out';
+      // bent: subdivide so straight strokes follow the arc; rigid: each letter rotated to its tangent
+      const L = layoutLine(font, text, capH, spacing, p.bendText ? 0.3 : 0);
+      L.contours.forEach((c, ci) => {
+        if (p.bendText) return contours.push(c.map(([x, y]) => {
+          const a = out ? centre - x / rc : centre + x / rc;
+          const r = out ? rc - capH / 2 + y : rc + capH / 2 - y;
+          return [r * Math.cos(a), r * Math.sin(a)];
+        }));
+        const gx = L.centres[ci], a = out ? centre - gx / rc : centre + gx / rc;
+        const rx = Math.cos(a), ry = Math.sin(a);
+        const tx = out ? ry : -ry, ty = out ? -rx : rx; // tangent pointing along the reading direction
+        const sgn = out ? 1 : -1;                         // letter tops point outward or inward
+        contours.push(c.map(([x, y]) => {
+          const u = x - gx, v = (y - capH / 2) * sgn;
+          return [rc * rx + u * tx + v * rx, rc * ry + u * ty + v * ry];
+        }));
+      });
       return L.width / 2 / rc;
     };
     spans.push(arc(topTxt, Math.PI / 2, 'out'), arc(botTxt, -Math.PI / 2, p.bottomFacing));
