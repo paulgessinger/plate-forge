@@ -131,7 +131,7 @@ const DEFAULTS = {
   topText: 'OLYMPIC', bottomText: 'OLYMPIC', bottomFacing: 'out',
   smallTop: '{lb}LBS', smallBottom: '{kg}KG',
   labels: true, label1: '{w}', label2: '{UNIT}', labelOrient: 'upright',
-  font: 'montserrat-600', textScale: 44, labelScale: 30, letterSpacing: 0.4, textOffset: 0.6, textHeight: 0.4, autoFit: true, bendText: true,
+  font: 'montserrat-600', textScale: 44, labelScale: 30, letterSpacing: 0.4, textOffset: 0.6, textHeight: 0.4, smallTextHeight: 0.2, autoFit: true, bendText: true,
   diameter: 44, smallDiameter: 22, holeD: 10, hubD: 17, rimW: 1.5, relief: 0.6, hubBevel: 0.5, rimBevelIn: 0.5, rimBevelOut: 0.25, chamfer: 0.3, doubleSided: false,
   tMode: 'linear', tBase: 2, tPerKg: 0.2, volPerKg: 430, tFixed: 5, tMin: 1.6,
   plateColor: '#3550d8', textColor: '#ffffff',
@@ -179,7 +179,8 @@ const SCHEMA = [
     { k: 'labelScale', label: 'Label height (% of ring)', type: 'number', step: 1, min: 10, max: 60, show: isBumper },
     { k: 'letterSpacing', label: 'Letter spacing (mm)', type: 'number', step: 0.1 },
     { k: 'textOffset', label: 'Radial offset (mm)', type: 'number', step: 0.2 },
-    { k: 'textHeight', label: 'Text raise (mm)', type: 'number', step: 0.1, min: 0.2 },
+    { k: 'textHeight', label: 'Text raise (mm)', type: 'number', step: 0.1, min: 0.1, show: isBumper },
+    { k: 'smallTextHeight', label: 'Text raise (mm)', type: 'number', step: 0.1, min: 0.1, show: (p) => !isBumper(p) },
   ] },
   { title: 'Thickness', open: true, fields: [
     { k: 'tMode', label: 'Thickness scaling', type: 'select', wide: true, options: [['linear', 'Linear: base + mm per kg'], ['volume', 'Constant density: volume ∝ weight'], ['fixed', 'Fixed']] },
@@ -484,7 +485,7 @@ function buildText(p, font, faceZ, t) {
   const contours = [...A.contours, ...labelContours];
 
   if (!contours.length) return { geo: null, warnings };
-  const front = extrudeShapes(contoursToShapes(contours), p.textHeight);
+  const front = extrudeShapes(contoursToShapes(contours), isBumper(p) ? p.textHeight : p.smallTextHeight);
   front.translate(0, 0, faceZ);
   let geo = front;
   if (p.doubleSided) {
