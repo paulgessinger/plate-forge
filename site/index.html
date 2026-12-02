@@ -132,7 +132,7 @@ const DEFAULTS = {
   smallTop: '{lb}LBS', smallBottom: '{kg}KG',
   labels: true, label1: '{w}', label2: '{UNIT}', labelOrient: 'upright',
   font: 'montserrat-600', textScale: 44, labelScale: 30, letterSpacing: 0.4, textOffset: 0.6, textHeight: 0.4, smallTextHeight: 0.2, autoFit: true, bendText: true,
-  diameter: 44, smallDiameter: 22, holeD: 10, hubD: 17, rimW: 1.5, relief: 0.6, smallHubD: 12, smallRimW: 1, smallRelief: 0.3, hubBevel: 0.5, rimBevelIn: 0.5, rimBevelOut: 0.25, chamfer: 0.3, doubleSided: false,
+  diameter: 44, smallDiameter: 22, holeD: 10, hubD: 17, rimW: 1.5, relief: 0.6, smallHubD: 13, smallRimW: 1, smallRelief: 0.3, smallHubBevel: 0.3, smallRimBevelIn: 0.3, smallRimBevelOut: 0, hubBevel: 0.5, rimBevelIn: 0.5, rimBevelOut: 0.25, chamfer: 0.3, doubleSided: false,
   tMode: 'linear', tBase: 2, tPerKg: 0.2, volPerKg: 430, tFixed: 5, tMin: 1.6,
   plateColor: '#3550d8', textColor: '#ffffff',
 };
@@ -200,9 +200,12 @@ const SCHEMA = [
     { k: 'smallHubD', label: 'Hub ring Ø (mm)', type: 'number', step: 0.5, show: (p) => !isBumper(p) },
     { k: 'smallRimW', label: 'Rim width (mm)', type: 'number', step: 0.1, min: 0, show: (p) => !isBumper(p) },
     { k: 'smallRelief', label: 'Hub/rim height (mm)', type: 'number', step: 0.1, min: 0, show: (p) => !isBumper(p), hint: '0 = flat face' },
-    { k: 'hubBevel', label: 'Hub outer bevel (mm)', type: 'number', step: 0.05, min: 0, show: (p) => plateDims(p).relief > 0 },
-    { k: 'rimBevelIn', label: 'Rim inner bevel (mm)', type: 'number', step: 0.05, min: 0, show: (p) => plateDims(p).relief > 0 },
-    { k: 'rimBevelOut', label: 'Rim outer chamfer (mm)', type: 'number', step: 0.05, min: 0, show: (p) => plateDims(p).relief > 0 },
+    { k: 'hubBevel', label: 'Hub outer bevel (mm)', type: 'number', step: 0.05, min: 0, show: (p) => isBumper(p) && p.relief > 0 },
+    { k: 'smallHubBevel', label: 'Hub outer bevel (mm)', type: 'number', step: 0.05, min: 0, show: (p) => !isBumper(p) && p.smallRelief > 0 },
+    { k: 'rimBevelIn', label: 'Rim inner bevel (mm)', type: 'number', step: 0.05, min: 0, show: (p) => isBumper(p) && p.relief > 0 },
+    { k: 'smallRimBevelIn', label: 'Rim inner bevel (mm)', type: 'number', step: 0.05, min: 0, show: (p) => !isBumper(p) && p.smallRelief > 0 },
+    { k: 'rimBevelOut', label: 'Rim outer chamfer (mm)', type: 'number', step: 0.05, min: 0, show: (p) => isBumper(p) && p.relief > 0 },
+    { k: 'smallRimBevelOut', label: 'Rim outer chamfer (mm)', type: 'number', step: 0.05, min: 0, show: (p) => !isBumper(p) && p.smallRelief > 0 },
     { k: 'chamfer', label: 'Bottom edge chamfer (mm)', type: 'number', step: 0.1, min: 0 },
     { k: 'doubleSided', label: 'Double-sided (text on both faces)', type: 'check', wide: true },
   ] },
@@ -227,8 +230,8 @@ function fillTemplate(s, p) {
 const plateDiameter = (p) => isBumper(p) ? p.diameter : p.smallDiameter;
 // Face profile per style; text margin is tighter on the small change plates.
 const plateDims = (p) => isBumper(p)
-  ? { hubD: p.hubD, rimW: p.rimW, relief: p.relief, margin: 0.8 }
-  : { hubD: p.smallHubD, rimW: p.smallRimW, relief: p.smallRelief, margin: 0.4 };
+  ? { hubD: p.hubD, rimW: p.rimW, relief: p.relief, margin: 0.8, hubBevel: p.hubBevel, rimBevelIn: p.rimBevelIn, rimBevelOut: p.rimBevelOut }
+  : { hubD: p.smallHubD, rimW: p.smallRimW, relief: p.smallRelief, margin: 0.4, hubBevel: p.smallHubBevel, rimBevelIn: p.smallRimBevelIn, rimBevelOut: p.smallRimBevelOut };
 function plateThickness(p) {
   const kg = toKg(p), D = plateDiameter(p);
   let t;
@@ -362,10 +365,10 @@ function buildPlate(p, t) {
   const fz = t - relief;
   const c = Math.max(0, Math.min(p.chamfer, R * 0.1, t / 3)); // bottom edge (and top edge of flat plates)
   // Hub/rim widths are measured at the face; bevels slope up from there.
-  const hubB = hasHub ? Math.max(0, Math.min(p.hubBevel, hubR - rh - 0.2)) : 0;
+  const hubB = hasHub ? Math.max(0, Math.min(d.hubBevel, hubR - rh - 0.2)) : 0;
   const rimIn = R - d.rimW;
-  const rimB = hasRim ? Math.max(0, Math.min(p.rimBevelIn, d.rimW * 0.6)) : 0;
-  const cTop = relief === 0 ? c : hasRim ? Math.max(0, Math.min(p.rimBevelOut, d.rimW - rimB - 0.2, relief)) : Math.min(c, relief + 0.3);
+  const rimB = hasRim ? Math.max(0, Math.min(d.rimBevelIn, d.rimW * 0.6)) : 0;
+  const cTop = relief === 0 ? c : hasRim ? Math.max(0, Math.min(d.rimBevelOut, d.rimW - rimB - 0.2, relief)) : Math.min(c, relief + 0.3);
 
   // top surface, inner -> outer (r, z)
   const top = [[rh, hasHub ? t : fz]];
