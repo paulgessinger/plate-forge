@@ -1,0 +1,767 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plate Forge</title>
+<style>
+  :root {
+    --bg: #f4f2ee; --panel: #ffffff; --ink: #1d1d1f; --muted: #6b6b70; --line: #e3e0da;
+    --accent: #c8341f; --field: #f7f6f3; --warn-bg: #fff4e0; --warn: #9a5b00; --viewport: #e9e6e0;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #141416; --panel: #1c1c1f; --ink: #ececee; --muted: #9a9aa2; --line: #2c2c31;
+      --accent: #ff6a4d; --field: #242428; --warn-bg: #3a2a10; --warn: #ffc56b; --viewport: #18181b;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #141416; --panel: #1c1c1f; --ink: #ececee; --muted: #9a9aa2; --line: #2c2c31;
+    --accent: #ff6a4d; --field: #242428; --warn-bg: #3a2a10; --warn: #ffc56b; --viewport: #18181b;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { overflow-x: clip; }
+  body { background: var(--bg); color: var(--ink); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .app { display: grid; grid-template-columns: 380px minmax(0, 1fr); height: 100%; }
+  aside { background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto; padding: 18px 18px 40px; }
+  h1 { font-size: 20px; margin: 0 0 2px; letter-spacing: .02em; }
+  .sub { color: var(--muted); margin: 0 0 14px; font-size: 13px; }
+  details { border-top: 1px solid var(--line); padding: 10px 0; }
+  summary { cursor: pointer; font-weight: 600; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); list-style: none; }
+  summary::-webkit-details-marker { display: none; }
+  summary::before { content: "▸"; display: inline-block; width: 14px; transition: transform .15s; }
+  details[open] summary::before { transform: rotate(90deg); }
+  .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; margin-top: 10px; }
+  .f { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .f.wide { grid-column: 1 / -1; }
+  .f label { font-size: 12px; color: var(--muted); }
+  .f.check { flex-direction: row; align-items: center; gap: 8px; }
+  .f.check label { color: var(--ink); font-size: 13px; }
+  input[type=number], input[type=text], select {
+    width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px;
+    background: var(--field); color: var(--ink); font: inherit;
+  }
+  input[type=color] { width: 100%; height: 32px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); padding: 2px; }
+  .hint { font-size: 11.5px; color: var(--muted); grid-column: 1 / -1; margin-top: -2px; }
+  .presets { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 9px; border-radius: 999px; border: 1px solid var(--line);
+    background: var(--field); color: var(--ink); cursor: pointer; font: inherit; font-size: 13px; }
+  .chip:hover { border-color: var(--accent); }
+  .chip.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+  .sw { width: 12px; height: 12px; border-radius: 50%; border: 1px solid rgba(0,0,0,.25); }
+  .btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+  button.b { padding: 8px 10px; border-radius: 7px; border: 1px solid var(--line); background: var(--field); color: var(--ink); font: inherit; cursor: pointer; }
+  button.b:hover { border-color: var(--accent); }
+  button.b.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; grid-column: 1 / -1; }
+  button.b:disabled { opacity: .5; cursor: progress; }
+  main { position: relative; background: var(--viewport); min-width: 0; }
+  #view { position: absolute; inset: 0; }
+  .stats { position: absolute; left: 14px; bottom: 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+    padding: 8px 12px; font-size: 12.5px; display: grid; grid-template-columns: auto auto; gap: 2px 14px; }
+  .stats b { font-variant-numeric: tabular-nums; }
+  .warn { position: absolute; left: 14px; top: 14px; right: 14px; max-width: 520px; background: var(--warn-bg); color: var(--warn);
+    border-radius: 8px; padding: 8px 12px; font-size: 13px; display: none; }
+  .status { position: absolute; right: 14px; bottom: 14px; color: var(--muted); font-size: 12px; }
+  .viewbtns { position: absolute; right: 14px; top: 14px; display: flex; gap: 6px; }
+  @media (max-width: 820px) {
+    .app { grid-template-columns: 1fr; grid-template-rows: 55vh auto; height: auto; }
+    main { order: -1; height: 55vh; }
+    aside { border-right: 0; padding: 16px; }
+  }
+</style>
+
+</head>
+<body>
+<div class="app">
+  <aside>
+    <h1>Plate Forge</h1>
+    <p class="sub">Parametric miniature weight plates · two-colour 3MF / STL</p>
+    <div id="presets" class="presets"></div>
+    <div id="controls"></div>
+    <details open>
+      <summary>Export</summary>
+      <div class="btns">
+        <button class="b primary" id="ex3mf">Download 3MF (plate + text parts)</button>
+        <button class="b" id="exstl">STL (merged)</button>
+        <button class="b" id="exstl2">STLs (plate + text, zip)</button>
+        <button class="b primary" id="exset" style="background:transparent;color:var(--ink);border-color:var(--accent);font-weight:500">Download full preset set (ZIP of 3MFs)</button>
+      </div>
+      <p class="hint" style="margin-top:8px">The 3MF holds one object with two parts (plate body + raised text), each tagged with its colour, ready to assign filaments in Bambu / Orca / Prusa. Print text side up.</p>
+    </details>
+  </aside>
+  <main>
+    <div id="view"></div>
+    <div class="warn" id="warn"></div>
+    <div class="viewbtns">
+      <button class="b" id="vTop">Top</button>
+      <button class="b" id="vIso">3D</button>
+    </div>
+    <div class="stats" id="stats"></div>
+    <div class="status" id="status">Loading font…</div>
+  </main>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/utils/BufferGeometryUtils.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/opentype.js@1.3.4/dist/opentype.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/fflate@0.8.2/umd/index.js"></script>
+<script type="module">
+const { OrbitControls } = THREE;
+const { mergeVertices } = THREE.BufferGeometryUtils;
+const { zipSync, strToU8 } = fflate;
+THREE.ColorManagement.legacyMode = false;
+// Inside a claude.ai artifact, files are handed over through the downloads capability.
+const downloadsP = window.claude?.use ? window.claude.use('downloads').catch(() => null) : Promise.resolve(null);
+
+// ---------------------------------------------------------------- parameters
+const KG_PER_LB = 0.45359237;
+const FONTS = {
+  'montserrat-600': ['Montserrat SemiBold', 'https://cdn.jsdelivr.net/npm/@fontsource/montserrat@5.0.8/files/montserrat-latin-600-normal.woff'],
+  'montserrat-700': ['Montserrat Bold', 'https://cdn.jsdelivr.net/npm/@fontsource/montserrat@5.0.8/files/montserrat-latin-700-normal.woff'],
+  'poppins-600': ['Poppins SemiBold', 'https://cdn.jsdelivr.net/npm/@fontsource/poppins@5.0.8/files/poppins-latin-600-normal.woff'],
+  'varela': ['Varela Round', 'https://cdn.jsdelivr.net/npm/@fontsource/varela-round@5.0.8/files/varela-round-latin-400-normal.woff'],
+  'roboto-700': ['Roboto Bold', 'https://cdn.jsdelivr.net/npm/@fontsource/roboto@5.0.8/files/roboto-latin-700-normal.woff'],
+  'oswald-600': ['Oswald SemiBold', 'https://cdn.jsdelivr.net/npm/@fontsource/oswald@5.0.8/files/oswald-latin-600-normal.woff'],
+};
+
+const DEFAULTS = {
+  weight: 20, unit: 'kg', style: 'bumper',
+  topText: 'OLYMPIC', bottomText: 'OLYMPIC', bottomFacing: 'out',
+  smallTop: '{lb}LBS', smallBottom: '{kg}KG',
+  labels: true, label1: '{w}', label2: '{UNIT}', labelOrient: 'upright',
+  font: 'montserrat-600', textScale: 44, labelScale: 30, letterSpacing: 0.4, textOffset: 0.6, textHeight: 0.6, autoFit: true,
+  diameter: 60, smallDiameter: 30, holeD: 10, hubD: 23, rimW: 2, relief: 0.6, chamfer: 0.3, doubleSided: false,
+  tMode: 'linear', tBase: 2, tPerKg: 0.28, volPerKg: 1000, tFixed: 5, tMin: 1.6,
+  plateColor: '#3550d8', textColor: '#ffffff',
+};
+
+// IWF-style colours. Plates under 5 kg become flat change plates.
+const PRESETS = [
+  { w: 25, plate: '#d7262b', text: '#ffffff' },
+  { w: 20, plate: '#3550d8', text: '#ffffff' },
+  { w: 15, plate: '#f4d812', text: '#ffffff' },
+  { w: 10, plate: '#2f9a4a', text: '#ffffff' },
+  { w: 5, plate: '#f2f2f2', text: '#151515' },
+  { w: 2.5, plate: '#d7262b', text: '#ffffff' },
+  { w: 2, plate: '#3550d8', text: '#ffffff' },
+  { w: 1.5, plate: '#f4d812', text: '#ffffff' },
+  { w: 1.25, plate: '#1b1b1b', text: '#ffffff' },
+  { w: 1, plate: '#2f9a4a', text: '#ffffff' },
+  { w: 0.5, plate: '#f2f2f2', text: '#151515' },
+];
+const presetOverrides = (pr) => ({ weight: pr.w, unit: 'kg', style: pr.w >= 5 ? 'bumper' : 'change', plateColor: pr.plate, textColor: pr.text });
+
+const isBumper = (p) => p.style === 'bumper';
+const SCHEMA = [
+  { title: 'Weight', open: true, fields: [
+    { k: 'weight', label: 'Weight', type: 'number', step: 0.25, min: 0.05 },
+    { k: 'unit', label: 'Unit', type: 'select', options: [['kg', 'kg'], ['lb', 'lb']] },
+    { k: 'style', label: 'Plate style', type: 'select', wide: true, options: [['bumper', 'Full plate — hub, rim, arc text + weight labels'], ['change', 'Change plate — flat, small, arc text only']] },
+  ] },
+  { title: 'Text', open: true, fields: [
+    { k: 'topText', label: 'Top arc', type: 'text', show: isBumper },
+    { k: 'bottomText', label: 'Bottom arc', type: 'text', show: isBumper },
+    { k: 'smallTop', label: 'Top arc', type: 'text', show: (p) => !isBumper(p) },
+    { k: 'smallBottom', label: 'Bottom arc', type: 'text', show: (p) => !isBumper(p) },
+    { k: 'labels', label: 'Weight labels at 3 and 9 o\'clock', type: 'check', show: isBumper },
+    { k: 'label1', label: 'Label line 1', type: 'text', show: (p) => isBumper(p) && p.labels },
+    { k: 'label2', label: 'Label line 2', type: 'text', show: (p) => isBumper(p) && p.labels },
+    { hint: 'Placeholders: {w} weight as entered · {unit}/{UNIT} kg or KG · {kg} · {lb} (converted, 1 decimal)' },
+    { k: 'labelOrient', label: 'Label orientation', type: 'select', show: (p) => isBumper(p) && p.labels, options: [['upright', 'Upright'], ['out', 'Radial, top outward'], ['in', 'Radial, top inward']] },
+    { k: 'bottomFacing', label: 'Bottom arc letters', type: 'select', options: [['out', 'Tops outward (symmetric)'], ['in', 'Tops inward (readable)']] },
+    { k: 'font', label: 'Font', type: 'select', options: [...Object.entries(FONTS).map(([k, v]) => [k, v[0]]), ['custom', 'Custom (upload)…']] },
+    { k: '_fontfile', label: 'Font file (.ttf/.otf/.woff)', type: 'file', show: (p) => p.font === 'custom' },
+    { k: 'autoFit', label: 'Auto-shrink arc text if it collides', type: 'check' },
+    { k: 'textScale', label: 'Arc text height (% of ring)', type: 'number', step: 1, min: 10, max: 95 },
+    { k: 'labelScale', label: 'Label height (% of ring)', type: 'number', step: 1, min: 10, max: 60, show: isBumper },
+    { k: 'letterSpacing', label: 'Letter spacing (mm)', type: 'number', step: 0.1 },
+    { k: 'textOffset', label: 'Radial offset (mm)', type: 'number', step: 0.2 },
+    { k: 'textHeight', label: 'Text raise (mm)', type: 'number', step: 0.1, min: 0.2 },
+  ] },
+  { title: 'Thickness', open: true, fields: [
+    { k: 'tMode', label: 'Thickness scaling', type: 'select', wide: true, options: [['linear', 'Linear: base + mm per kg'], ['volume', 'Constant density: volume ∝ weight'], ['fixed', 'Fixed']] },
+    { k: 'tBase', label: 'Base (mm)', type: 'number', step: 0.1, show: (p) => p.tMode === 'linear' },
+    { k: 'tPerKg', label: 'mm per kg', type: 'number', step: 0.01, show: (p) => p.tMode === 'linear' },
+    { k: 'volPerKg', label: 'mm³ per kg', type: 'number', step: 50, show: (p) => p.tMode === 'volume', hint: 'Plate thickness = weight × this ÷ face area, so smaller plates get thicker.' },
+    { k: 'tFixed', label: 'Thickness (mm)', type: 'number', step: 0.1, show: (p) => p.tMode === 'fixed' },
+    { k: 'tMin', label: 'Minimum (mm)', type: 'number', step: 0.1 },
+  ] },
+  { title: 'Dimensions', open: false, fields: [
+    { k: 'diameter', label: 'Diameter (mm)', type: 'number', step: 1, min: 10, show: isBumper },
+    { k: 'smallDiameter', label: 'Diameter (mm)', type: 'number', step: 1, min: 10, show: (p) => !isBumper(p) },
+    { k: 'holeD', label: 'Bore (mm)', type: 'number', step: 0.1, min: 0 },
+    { k: 'hubD', label: 'Hub ring Ø (mm)', type: 'number', step: 0.5, show: isBumper },
+    { k: 'rimW', label: 'Rim width (mm)', type: 'number', step: 0.1, min: 0, show: isBumper },
+    { k: 'relief', label: 'Hub/rim height (mm)', type: 'number', step: 0.1, min: 0, show: isBumper },
+    { k: 'chamfer', label: 'Edge chamfer (mm)', type: 'number', step: 0.1, min: 0 },
+    { k: 'doubleSided', label: 'Double-sided (text on both faces)', type: 'check', wide: true },
+  ] },
+  { title: 'Colours', open: false, fields: [
+    { k: 'plateColor', label: 'Plate', type: 'color' },
+    { k: 'textColor', label: 'Text', type: 'color' },
+  ] },
+];
+
+const state = { ...DEFAULTS };
+
+// ---------------------------------------------------------------- helpers
+const fmt = (n, d = 2) => String(Number(Number(n).toFixed(d)));
+const toKg = (p) => p.unit === 'lb' ? p.weight * KG_PER_LB : p.weight;
+function fillTemplate(s, p) {
+  const kg = toKg(p), lb = kg / KG_PER_LB;
+  return String(s ?? '')
+    .replaceAll('{w}', fmt(p.weight))
+    .replaceAll('{unit}', p.unit).replaceAll('{UNIT}', p.unit.toUpperCase())
+    .replaceAll('{kg}', fmt(kg, 2)).replaceAll('{lb}', fmt(lb, 1));
+}
+const plateDiameter = (p) => isBumper(p) ? p.diameter : p.smallDiameter;
+function plateThickness(p) {
+  const kg = toKg(p), D = plateDiameter(p);
+  let t;
+  if (p.tMode === 'linear') t = p.tBase + p.tPerKg * kg;
+  else if (p.tMode === 'volume') t = kg * p.volPerKg / (Math.PI * ((D / 2) ** 2 - (p.holeD / 2) ** 2));
+  else t = p.tFixed;
+  const relief = isBumper(p) ? p.relief * (p.doubleSided ? 2 : 1) : 0;
+  return Math.max(t, p.tMin, relief + 0.8);
+}
+
+// ---------------------------------------------------------------- fonts
+const fontCache = {};
+async function getFont(key) {
+  if (fontCache[key]) return fontCache[key];
+  if (key === 'custom') throw new Error('Upload a font file first');
+  const url = FONTS[key][1];
+  let res = null;
+  try { res = await fetch('fonts/' + url.split('/').pop()); } catch (e) { /* file:// or missing */ }
+  if (!res || !res.ok) res = await fetch(url);
+  if (!res.ok) throw new Error('Font download failed: ' + res.status);
+  return (fontCache[key] = opentype.parse(await res.arrayBuffer()));
+}
+function capHeightUnits(font) {
+  const c = font.tables.os2 && font.tables.os2.sCapHeight;
+  if (c) return c;
+  const bb = font.charToGlyph('H').getBoundingBox();
+  return bb.y2 || font.unitsPerEm * 0.7;
+}
+
+// opentype path commands -> list of closed polylines [[x,y],...] in y-up coords
+function pathToContours(cmds) {
+  const out = []; let cur = null, px = 0, py = 0;
+  const N = 10;
+  const close = () => { if (cur && cur.length > 2) out.push(cur); cur = null; };
+  for (const c of cmds) {
+    if (c.type === 'M') { close(); cur = [[c.x, -c.y]]; }
+    else if (c.type === 'L') cur.push([c.x, -c.y]);
+    else if (c.type === 'Q') {
+      for (let i = 1; i <= N; i++) { const t = i / N, u = 1 - t;
+        cur.push([u * u * px + 2 * u * t * c.x1 + t * t * c.x, -(u * u * py + 2 * u * t * c.y1 + t * t * c.y)]); }
+    } else if (c.type === 'C') {
+      for (let i = 1; i <= N; i++) { const t = i / N, u = 1 - t;
+        cur.push([u*u*u*px + 3*u*u*t*c.x1 + 3*u*t*t*c.x2 + t*t*t*c.x, -(u*u*u*py + 3*u*u*t*c.y1 + 3*u*t*t*c.y2 + t*t*t*c.y)]); }
+    } else if (c.type === 'Z') { close(); continue; }
+    px = c.x; py = c.y;
+  }
+  close();
+  return out.map(cleanContour).filter((c) => c.length > 2);
+}
+function cleanContour(c) {
+  const r = [];
+  for (const p of c) { const q = r[r.length - 1]; if (!q || Math.hypot(p[0] - q[0], p[1] - q[1]) > 1e-4) r.push(p); }
+  while (r.length > 2 && Math.hypot(r[0][0] - r[r.length - 1][0], r[0][1] - r[r.length - 1][1]) < 1e-4) r.pop();
+  return r;
+}
+function subdivide(c, maxLen) {
+  const r = [];
+  for (let i = 0; i < c.length; i++) {
+    const a = c[i], b = c[(i + 1) % c.length]; r.push(a);
+    const n = Math.floor(Math.hypot(b[0] - a[0], b[1] - a[1]) / maxLen);
+    for (let k = 1; k <= n; k++) { const t = k / (n + 1); r.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); }
+  }
+  return r;
+}
+// Lay out one line of text. Returns contours in mm, x centred on ink, y: baseline = 0, caps reach capH.
+function layoutLine(font, text, capH, spacing, subdiv = 0) {
+  const size = capH * font.unitsPerEm / capHeightUnits(font);
+  const scale = size / font.unitsPerEm;
+  const glyphs = font.stringToGlyphs(text);
+  let x = 0; const contours = [];
+  glyphs.forEach((g, i) => {
+    contours.push(...pathToContours(g.getPath(x, 0, size).commands));
+    x += g.advanceWidth * scale;
+    if (i < glyphs.length - 1) x += font.getKerningValue(g, glyphs[i + 1]) * scale + spacing;
+  });
+  let minX = Infinity, maxX = -Infinity;
+  for (const c of contours) for (const p of c) { minX = Math.min(minX, p[0]); maxX = Math.max(maxX, p[0]); }
+  if (!contours.length) return { contours: [], width: 0 };
+  const cx = (minX + maxX) / 2;
+  const centred = contours.map((c) => c.map((p) => [p[0] - cx, p[1]]));
+  return { contours: subdiv ? centred.map((c) => subdivide(c, subdiv)) : centred, width: maxX - minX };
+}
+
+// ---------------------------------------------------------------- 2D polygon utils
+function signedArea(c) { let a = 0; for (let i = 0, j = c.length - 1; i < c.length; j = i++) a += (c[j][0] - c[i][0]) * (c[j][1] + c[i][1]); return a / 2; }
+function inside(pt, c) {
+  let ins = false;
+  for (let i = 0, j = c.length - 1; i < c.length; j = i++) {
+    const [xi, yi] = c[i], [xj, yj] = c[j];
+    if ((yi > pt[1]) !== (yj > pt[1]) && pt[0] < (xj - xi) * (pt[1] - yi) / (yj - yi) + xi) ins = !ins;
+  }
+  return ins;
+}
+// Orientation-agnostic: nesting depth decides outer vs hole.
+function contoursToShapes(contours) {
+  const items = contours.map((c) => ({ c, a: Math.abs(signedArea(c)), parent: null, depth: 0 })).filter((i) => i.a > 1e-6);
+  items.sort((a, b) => b.a - a.a);
+  for (let i = 0; i < items.length; i++) {
+    for (let j = i - 1; j >= 0; j--) {
+      if (inside(items[i].c[0], items[j].c)) {
+        if (!items[i].parent) items[i].parent = items[j];
+        items[i].depth++;
+      }
+    }
+  }
+  const shapes = new Map();
+  for (const it of items) if (it.depth % 2 === 0) shapes.set(it, new THREE.Shape(it.c.map((p) => new THREE.Vector2(p[0], p[1]))));
+  for (const it of items) if (it.depth % 2 === 1 && shapes.has(it.parent)) shapes.get(it.parent).holes.push(new THREE.Path(it.c.map((p) => new THREE.Vector2(p[0], p[1]))));
+  return [...shapes.values()];
+}
+
+// ---------------------------------------------------------------- plate geometry
+function ringBounds(p) {
+  const R = plateDiameter(p) / 2;
+  if (isBumper(p)) {
+    const rIn = Math.max(p.hubD, p.holeD) / 2 + 0.8;
+    const rOut = R - (p.rimW > 0 ? p.rimW + 0.8 : 1.2);
+    return [rIn, rOut];
+  }
+  return [p.holeD / 2 + 1.2, R - 1.2];
+}
+
+function buildPlate(p, t) {
+  const R = plateDiameter(p) / 2, rh = Math.max(0.01, p.holeD / 2);
+  const bump = isBumper(p);
+  const relief = bump ? Math.min(p.relief, t / (p.doubleSided ? 2 : 1) - 0.4) : 0;
+  const hubR = Math.max(p.hubD / 2, rh);
+  const hasHub = bump && relief > 0 && hubR > rh + 0.01;
+  const hasRim = bump && relief > 0 && p.rimW > 0 && R - p.rimW > hubR;
+  const fz = t - relief;
+  const c = Math.max(0, Math.min(p.chamfer, R * 0.1, (hasRim || !bump ? t : relief + 0.3) / 3));
+
+  // top surface, inner -> outer (r, z)
+  const top = [[rh, hasHub ? t : fz]];
+  if (hasHub) top.push([hubR, t], [hubR, fz]);
+  if (hasRim) top.push([R - p.rimW, fz], [R - p.rimW, t]);
+  const zTopEdge = hasRim || !bump ? t : fz;
+  top.push([R - c, zTopEdge]);
+  const bottom = p.doubleSided ? top.map(([r, z]) => [r, t - z]) : [[rh, 0], [R - c, 0]];
+  const zBotEdge = bottom[bottom.length - 1][1];
+
+  const prof = [...bottom, [R, zBotEdge + c], [R, zTopEdge - c], ...top.slice().reverse()];
+  const pts = [];
+  for (const [r, z] of prof) { const q = pts[pts.length - 1]; if (!q || Math.hypot(q.x - r, q.y - z) > 1e-6) pts.push(new THREE.Vector2(r, z)); }
+  pts.push(pts[0].clone());
+
+  const geo = new THREE.LatheGeometry(pts, 192);
+  geo.rotateX(Math.PI / 2);
+  geo.deleteAttribute('uv'); geo.deleteAttribute('normal');
+  const g = mergeVertices(geo, 1e-5);
+  if (meshVolume(g) < 0) flipWinding(g);
+  return { geo: g, faceZ: fz, backZ: t - fz };
+}
+
+function meshVolume(g) {
+  const pos = g.attributes.position, idx = g.index;
+  const n = idx ? idx.count : pos.count; let v = 0;
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  for (let i = 0; i < n; i += 3) {
+    const i0 = idx ? idx.getX(i) : i, i1 = idx ? idx.getX(i + 1) : i + 1, i2 = idx ? idx.getX(i + 2) : i + 2;
+    a.fromBufferAttribute(pos, i0); b.fromBufferAttribute(pos, i1); c.fromBufferAttribute(pos, i2);
+    v += a.dot(b.clone().cross(c)) / 6;
+  }
+  return v;
+}
+function flipWinding(g) {
+  const idx = g.index.array;
+  for (let i = 0; i < idx.length; i += 3) { const t = idx[i + 1]; idx[i + 1] = idx[i + 2]; idx[i + 2] = t; }
+  g.index.needsUpdate = true;
+}
+
+// ---------------------------------------------------------------- text geometry
+function buildText(p, font, faceZ, t) {
+  const [rIn, rOut] = ringBounds(p);
+  const ringW = rOut - rIn;
+  const rc = (rIn + rOut) / 2 + p.textOffset;
+  const topTxt = fillTemplate(isBumper(p) ? p.topText : p.smallTop, p).trim();
+  const botTxt = fillTemplate(isBumper(p) ? p.bottomText : p.smallBottom, p).trim();
+  const warnings = [];
+
+  // weight labels (laid out once; arc text is fitted around them)
+  const labelContours = [];
+  let labelHalf = 0;
+  if (isBumper(p) && p.labels) {
+    const lines = [fillTemplate(p.label1, p), fillTemplate(p.label2, p)].map((s) => s.trim()).filter(Boolean);
+    if (lines.length) {
+      let lc = ringW * p.labelScale / 100;
+      const build = (lc) => {
+        const gap = lc * 0.38, H = lines.length * lc + (lines.length - 1) * gap;
+        const ls = lines.map((s) => layoutLine(font, s, lc, p.letterSpacing * 0.5));
+        return { ls, H, gap, W: Math.max(...ls.map((l) => l.width)) };
+      };
+      let B = build(lc);
+      const radialExt = p.labelOrient === 'upright' ? B.W : B.H;
+      if (radialExt > ringW * 0.92) { lc *= ringW * 0.92 / radialExt; B = build(lc); }
+      const tangExt = p.labelOrient === 'upright' ? B.H : B.W;
+      labelHalf = Math.atan2(tangExt / 2, rc);
+      for (const side of [-1, 1]) {
+        const rot = p.labelOrient === 'upright' ? 0 : (p.labelOrient === 'out' ? -side : side) * Math.PI / 2;
+        const cs = Math.cos(rot), sn = Math.sin(rot), cx = side * rc;
+        B.ls.forEach((l, i) => {
+          const base = B.H / 2 - (i + 1) * lc - i * B.gap;
+          for (const c of l.contours) labelContours.push(c.map(([x, y]) => {
+            const yy = y + base;
+            return [cx + x * cs - yy * sn, x * sn + yy * cs];
+          }));
+        });
+      }
+    }
+  }
+
+  // arc text, optionally shrunk until it clears the labels / the other arc
+  const margin = 0.06; // rad
+  const layoutArcs = (capH, spacing) => {
+    const contours = [], spans = [];
+    const arc = (text, centre, facing) => {
+      if (!text) return 0;
+      const L = layoutLine(font, text, capH, spacing, 0.3); // subdivide so straight strokes bend with the arc
+      for (const c of L.contours) contours.push(c.map(([x, y]) => {
+        const a = facing === 'out' ? centre - x / rc : centre + x / rc;
+        const r = facing === 'out' ? rc - capH / 2 + y : rc + capH / 2 - y;
+        return [r * Math.cos(a), r * Math.sin(a)];
+      }));
+      return L.width / 2 / rc;
+    };
+    spans.push(arc(topTxt, Math.PI / 2, 'out'), arc(botTxt, -Math.PI / 2, p.bottomFacing));
+    const fits = labelHalf > 0
+      ? Math.max(...spans) <= Math.PI / 2 - labelHalf - margin
+      : spans[0] + spans[1] <= Math.PI - 2 * margin;
+    return { contours, spans, fits };
+  };
+  let capH = ringW * p.textScale / 100, spacing = p.letterSpacing;
+  let A = layoutArcs(capH, spacing);
+  if (!A.fits && p.autoFit) {
+    for (let i = 0; i < 30 && !A.fits; i++) { capH *= 0.96; spacing *= 0.96; A = layoutArcs(capH, spacing); }
+    if (A.fits) warnings.push(`Auto-fit shrank arc text to ${fmt(capH, 1)} mm.`);
+  }
+  if (!A.fits) warnings.push(labelHalf > 0 ? 'Arc text runs into the weight labels — reduce text height or letter spacing, or shorten the text.' : 'Top and bottom arc texts overlap — reduce text height or letter spacing.');
+  if (rc - capH / 2 < rIn - 0.5 || rc + capH / 2 > rOut + 0.5) warnings.push('Arc text extends past the text ring — reduce text height or radial offset.');
+  const contours = [...A.contours, ...labelContours];
+
+  if (!contours.length) return { geo: null, warnings };
+  const front = extrudeShapes(contoursToShapes(contours), p.textHeight);
+  front.translate(0, 0, faceZ);
+  let geo = front;
+  if (p.doubleSided) {
+    const back = front.clone();
+    back.rotateY(Math.PI); back.translate(0, 0, t); // proper rotation keeps winding
+    geo = mergeGeos([front, back]);
+  }
+  return { geo, warnings };
+}
+
+// Count edges that are not shared by exactly one opposite-direction partner (0 = closed manifold)
+function badEdges(g) {
+  const idx = g.index.array, m = new Map(); let bad = 0;
+  for (let i = 0; i < idx.length; i += 3) for (let k = 0; k < 3; k++) {
+    const key = idx[i + k] + ',' + idx[i + (k + 1) % 3]; m.set(key, (m.get(key) || 0) + 1);
+  }
+  for (const [key, c] of m) { const [a, b] = key.split(','); if (c !== 1 || m.get(b + ',' + a) !== 1) bad++; }
+  return bad;
+}
+function rotatedShape(sh, ang) {
+  const o = sh.getPoints()[0], cs = Math.cos(ang), sn = Math.sin(ang);
+  const rot = (pts) => pts.map((v) => new THREE.Vector2(o.x + (v.x - o.x) * cs - (v.y - o.y) * sn, o.y + (v.x - o.x) * sn + (v.y - o.y) * cs));
+  const s = new THREE.Shape(rot(sh.getPoints()));
+  s.holes = sh.holes.map((h) => new THREE.Path(rot(h.getPoints())));
+  return s;
+}
+// Extrude each glyph shape separately; earcut occasionally drops triangles on axis-aligned
+// outlines, so validate and retry with a micro-rotation (a few µm) if a shape isn't watertight.
+function extrudeShapes(shapes, depth) {
+  const out = [];
+  for (const sh of shapes) {
+    let g;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const ex = new THREE.ExtrudeGeometry(attempt ? rotatedShape(sh, attempt * 7e-4) : sh, { depth, bevelEnabled: false, curveSegments: 1 });
+      ex.deleteAttribute('uv'); ex.deleteAttribute('normal');
+      g = mergeVertices(ex, 1e-5);
+      if (meshVolume(g) < 0) flipWinding(g);
+      if (badEdges(g) === 0) break;
+    }
+    out.push(g);
+  }
+  return mergeGeos(out);
+}
+
+function mergeGeos(list) {
+  let nv = 0, ni = 0; for (const g of list) { nv += g.attributes.position.count; ni += g.index.count; }
+  const pos = new Float32Array(nv * 3), idx = new Uint32Array(ni); let ov = 0, oi = 0;
+  for (const g of list) {
+    pos.set(g.attributes.position.array, ov * 3);
+    for (let i = 0; i < g.index.count; i++) idx[oi + i] = g.index.array[i] + ov;
+    ov += g.attributes.position.count; oi += g.index.count;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setIndex(new THREE.BufferAttribute(idx, 1));
+  return g;
+}
+
+async function generate(p) {
+  const font = await getFont(p.font);
+  const t = plateThickness(p);
+  const plate = buildPlate(p, t);
+  const text = buildText(p, font, plate.faceZ, t);
+  return { t, plate: plate.geo, text: text.geo, warnings: text.warnings };
+}
+
+// ---------------------------------------------------------------- export
+function stlBinary(geos) {
+  const tris = [];
+  for (const g of geos) if (g) {
+    const pos = g.attributes.position.array, idx = g.index ? g.index.array : null;
+    const n = idx ? idx.length : pos.length / 3;
+    for (let i = 0; i < n; i++) tris.push(idx ? idx[i] : i, g);
+  }
+  const ntri = tris.length / 6;
+  const buf = new ArrayBuffer(84 + 50 * ntri), dv = new DataView(buf);
+  dv.setUint32(80, ntri, true);
+  let o = 84; const v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()], nrm = new THREE.Vector3(), e = new THREE.Vector3();
+  for (let tI = 0; tI < ntri; tI++) {
+    for (let k = 0; k < 3; k++) { const ii = tris[(tI * 3 + k) * 2], g = tris[(tI * 3 + k) * 2 + 1]; v[k].fromBufferAttribute(g.attributes.position, ii); }
+    nrm.subVectors(v[1], v[0]).cross(e.subVectors(v[2], v[0])).normalize();
+    for (const q of [nrm, ...v]) { dv.setFloat32(o, q.x, true); dv.setFloat32(o + 4, q.y, true); dv.setFloat32(o + 8, q.z, true); o += 12; }
+    o += 2;
+  }
+  return new Uint8Array(buf);
+}
+
+function meshXml(g) {
+  const pos = g.attributes.position.array, idx = g.index.array;
+  const vs = [], ts = [];
+  for (let i = 0; i < pos.length; i += 3) vs.push(`<vertex x="${pos[i].toFixed(4)}" y="${pos[i + 1].toFixed(4)}" z="${pos[i + 2].toFixed(4)}"/>`);
+  for (let i = 0; i < idx.length; i += 3) {
+    if (idx[i] === idx[i + 1] || idx[i + 1] === idx[i + 2] || idx[i] === idx[i + 2]) continue;
+    ts.push(`<triangle v1="${idx[i]}" v2="${idx[i + 1]}" v3="${idx[i + 2]}"/>`);
+  }
+  return `<mesh><vertices>${vs.join('')}</vertices><triangles>${ts.join('')}</triangles></mesh>`;
+}
+const hex8 = (c) => c.toUpperCase() + 'FF';
+function build3MF(p, res, name) {
+  const model = `<?xml version="1.0" encoding="UTF-8"?>
+<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
+<metadata name="Title">${name}</metadata>
+<metadata name="Application">Plate Forge</metadata>
+<resources>
+<basematerials id="1"><base name="Plate" displaycolor="${hex8(p.plateColor)}"/><base name="Text" displaycolor="${hex8(p.textColor)}"/></basematerials>
+<object id="2" type="model" name="${name} plate" pid="1" pindex="0">${meshXml(res.plate)}</object>
+${res.text ? `<object id="3" type="model" name="${name} text" pid="1" pindex="1">${meshXml(res.text)}</object>` : ''}
+<object id="4" type="model" name="${name}"><components><component objectid="2"/>${res.text ? '<component objectid="3"/>' : ''}</components></object>
+</resources>
+<build><item objectid="4"/></build>
+</model>`;
+  return zipSync({
+    '[Content_Types].xml': strToU8('<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>'),
+    '_rels/.rels': strToU8('<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>'),
+    '3D/3dmodel.model': strToU8(model),
+  });
+}
+const baseName = (p) => `plate_${fmt(p.weight)}${p.unit}`;
+async function download(data, filename, type = 'application/octet-stream') {
+  const dl = await downloadsP;
+  if (dl) {
+    // The sandbox only saves allowlisted extensions; wrap anything else in a zip.
+    const ok = /\.(zip)$/i.test(filename);
+    const file = ok ? filename : filename.replace(/\.[^.]+$/, '') + '.zip';
+    try { await dl.save({ filename: file, data: ok ? data : zipSync({ [filename]: data }, { level: 6 }) }); setStatus('Saved ' + file); }
+    catch (e) { setStatus(e && e.code === 'declined' ? 'Download cancelled' : 'Could not save: ' + (e && (e.message || e.code))); }
+    return;
+  }
+  const url = URL.createObjectURL(new Blob([data], { type }));
+  const a = Object.assign(document.createElement('a'), { href: url, download: filename });
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+// ---------------------------------------------------------------- viewer
+const view = document.getElementById('view');
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.outputEncoding = THREE.sRGBEncoding;
+renderer.physicallyCorrectLights = true;
+view.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(35, 1, 0.5, 2000);
+camera.up.set(0, 0, 1);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8070, 1.6));
+const sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.position.set(-60, -90, 140); scene.add(sun);
+const fill = new THREE.DirectionalLight(0xffffff, 0.6); fill.position.set(80, 60, 40); scene.add(fill);
+const grid = new THREE.GridHelper(200, 40, 0x999999, 0xbbbbbb); grid.rotateX(Math.PI / 2); grid.material.transparent = true; grid.material.opacity = 0.35; scene.add(grid);
+const plateMat = new THREE.MeshStandardMaterial({ roughness: 0.55, metalness: 0.0, flatShading: false });
+const textMat = new THREE.MeshStandardMaterial({ roughness: 0.5, metalness: 0.0 });
+const plateMesh = new THREE.Mesh(undefined, plateMat), textMesh = new THREE.Mesh(undefined, textMat);
+scene.add(plateMesh, textMesh);
+
+function displayGeo(g) {
+  const d = g.toNonIndexed(); d.computeVertexNormals();
+  // smooth normals for the lathe sides: recompute via crease-free approach is overkill; flat is fine at 192 segments
+  return d;
+}
+function setView(kind) {
+  const D = plateDiameter(state);
+  if (kind === 'top') camera.position.set(0, -0.001, D * 2.1);
+  else camera.position.set(D * 0.15, -D * 1.35, D * 1.05);
+  controls.target.set(0, 0, 0); controls.update();
+}
+function resize() { const r = view.getBoundingClientRect(); renderer.setSize(r.width, r.height); camera.aspect = r.width / Math.max(1, r.height); camera.updateProjectionMatrix(); }
+new ResizeObserver(resize).observe(view);
+(function loop() { requestAnimationFrame(loop); controls.update(); renderer.render(scene, camera); })();
+function updateBg() {
+  scene.background = new THREE.Color(getComputedStyle(document.documentElement).getPropertyValue('--viewport').trim() || '#e9e6e0');
+}
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', updateBg); updateBg();
+
+// ---------------------------------------------------------------- UI
+const controlsEl = document.getElementById('controls');
+const inputs = {};
+const fieldEls = [];
+for (const sec of SCHEMA) {
+  const d = document.createElement('details'); if (sec.open) d.open = true;
+  d.innerHTML = `<summary>${sec.title}</summary>`;
+  const grid = document.createElement('div'); grid.className = 'fields'; d.appendChild(grid);
+  for (const f of sec.fields) {
+    if (f.hint && !f.k) { const h = document.createElement('div'); h.className = 'hint'; h.textContent = f.hint; grid.appendChild(h); fieldEls.push({ f, el: h }); continue; }
+    const w = document.createElement('div'); w.className = 'f' + (f.wide || f.type === 'check' || f.type === 'file' ? ' wide' : '') + (f.type === 'check' ? ' check' : '');
+    const id = 'in_' + f.k; let inp;
+    if (f.type === 'select') { inp = document.createElement('select'); for (const [v, l] of f.options) inp.add(new Option(l, v)); }
+    else { inp = document.createElement('input'); inp.type = f.type === 'check' ? 'checkbox' : f.type; if (f.step) inp.step = f.step; if (f.min != null) inp.min = f.min; if (f.max != null) inp.max = f.max; if (f.type === 'file') inp.accept = '.ttf,.otf,.woff'; }
+    inp.id = id;
+    const lab = `<label for="${id}">${f.label}</label>`;
+    if (f.type === 'check') { w.appendChild(inp); w.insertAdjacentHTML('beforeend', lab); }
+    else { w.insertAdjacentHTML('beforeend', lab); w.appendChild(inp); }
+    if (f.hint) w.insertAdjacentHTML('beforeend', `<div class="hint" style="margin:0">${f.hint}</div>`);
+    grid.appendChild(w);
+    inputs[f.k] = inp; fieldEls.push({ f, el: w });
+    const ev = f.type === 'text' || f.type === 'number' || f.type === 'color' ? 'input' : 'change';
+    inp.addEventListener(ev, async () => {
+      if (f.type === 'file') {
+        const file = inp.files[0]; if (!file) return;
+        try { fontCache.custom = opentype.parse(await file.arrayBuffer()); setStatus('Loaded ' + file.name); }
+        catch (e) { setStatus('Could not read font: ' + e.message); return; }
+      } else if (f.type === 'check') state[f.k] = inp.checked;
+      else if (f.type === 'number') { const v = parseFloat(inp.value); if (!Number.isFinite(v)) return; state[f.k] = v; }
+      else state[f.k] = inp.value;
+      if (f.k === 'weight' || f.k === 'unit') highlightPreset();
+      refreshVisibility(); schedule();
+    });
+  }
+  controlsEl.appendChild(d);
+}
+function syncInputs() {
+  for (const [k, inp] of Object.entries(inputs)) {
+    if (inp.type === 'file') continue;
+    if (inp.type === 'checkbox') inp.checked = !!state[k]; else inp.value = state[k];
+  }
+  refreshVisibility(); highlightPreset();
+}
+function refreshVisibility() { for (const { f, el } of fieldEls) el.style.display = !f.show || f.show(state) ? '' : 'none'; }
+
+const presetsEl = document.getElementById('presets');
+const chipEls = PRESETS.map((pr) => {
+  const b = document.createElement('button'); b.className = 'chip';
+  b.innerHTML = `<span class="sw" style="background:${pr.plate}"></span>${fmt(pr.w)} kg`;
+  b.onclick = () => { Object.assign(state, presetOverrides(pr)); syncInputs(); schedule(true); };
+  presetsEl.appendChild(b); return b;
+});
+function highlightPreset() { PRESETS.forEach((pr, i) => chipEls[i].classList.toggle('on', state.unit === 'kg' && state.weight === pr.w)); }
+
+const statusEl = document.getElementById('status'), warnEl = document.getElementById('warn'), statsEl = document.getElementById('stats');
+const setStatus = (s) => statusEl.textContent = s;
+let timer = null, lastRes = null, lastD = null, gen = 0;
+function schedule(now) { clearTimeout(timer); timer = setTimeout(rebuild, now ? 0 : 120); }
+async function rebuild() {
+  const my = ++gen;
+  try {
+    const t0 = performance.now();
+    const p = { ...state };
+    const res = await generate(p);
+    if (my !== gen) return;
+    lastRes = { p, res };
+    writeHash();
+    plateMesh.geometry.dispose(); plateMesh.geometry = displayGeo(res.plate);
+    textMesh.geometry.dispose(); textMesh.geometry = res.text ? displayGeo(res.text) : new THREE.BufferGeometry();
+    plateMat.color.set(p.plateColor); textMat.color.set(p.textColor);
+    const D = plateDiameter(p);
+    if (lastD !== D) { lastD = D; setView('iso'); }
+    warnEl.style.display = res.warnings.length ? 'block' : 'none'; warnEl.textContent = res.warnings.join(' ');
+    const vol = meshVolume(res.plate) + (res.text ? meshVolume(res.text) : 0);
+    const kg = toKg(p);
+    statsEl.innerHTML = `<span>Diameter</span><b>${fmt(D, 1)} mm</b><span>Thickness</span><b>${fmt(res.t, 2)} mm</b>` +
+      `<span>Weight</span><b>${fmt(p.weight)} ${p.unit}${p.unit === 'lb' ? ` (${fmt(kg, 2)} kg)` : ''}</b>` +
+      `<span>PLA @100%</span><b>≈ ${fmt(vol * 1.24 / 1000, 1)} g</b>`;
+    setStatus(`Generated in ${Math.round(performance.now() - t0)} ms`);
+  } catch (e) { console.error(e); setStatus('Error: ' + e.message); }
+}
+
+document.getElementById('vTop').onclick = () => setView('top');
+document.getElementById('vIso').onclick = () => setView('iso');
+document.getElementById('ex3mf').onclick = () => { if (!lastRes) return; const { p, res } = lastRes; download(build3MF(p, res, baseName(p)), baseName(p) + '.3mf', 'model/3mf'); };
+document.getElementById('exstl').onclick = () => { if (!lastRes) return; const { p, res } = lastRes; download(stlBinary([res.plate, res.text]), baseName(p) + '.stl', 'model/stl'); };
+document.getElementById('exstl2').onclick = () => {
+  if (!lastRes) return; const { p, res } = lastRes;
+  const files = { [baseName(p) + '_plate.stl']: stlBinary([res.plate]) };
+  if (res.text) files[baseName(p) + '_text.stl'] = stlBinary([res.text]);
+  download(zipSync(files, { level: 6 }), baseName(p) + '_stl.zip', 'application/zip');
+};
+document.getElementById('exset').onclick = async (ev) => {
+  const btn = ev.currentTarget; btn.disabled = true;
+  try {
+    const files = {};
+    for (const pr of PRESETS) {
+      setStatus(`Building ${fmt(pr.w)} kg…`);
+      const p = { ...state, ...presetOverrides(pr) };
+      const res = await generate(p);
+      files[baseName(p) + '.3mf'] = build3MF(p, res, baseName(p));
+    }
+    download(zipSync(files, { level: 0 }), 'plate_set.zip', 'application/zip');
+    setStatus('Set exported');
+  } catch (e) { setStatus('Error: ' + e.message); }
+  btn.disabled = false;
+};
+
+// state <-> URL hash (shareable links)
+function readHash() {
+  if (window.claude) return new URLSearchParams();
+  const q = new URLSearchParams(location.hash.slice(1));
+  for (const [k, v] of q) {
+    if (!(k in DEFAULTS)) continue;
+    const d = DEFAULTS[k];
+    state[k] = typeof d === 'number' ? (Number.isFinite(parseFloat(v)) ? parseFloat(v) : d) : typeof d === 'boolean' ? v === '1' || v === 'true' : v;
+  }
+  return q;
+}
+function writeHash() {
+  if (window.claude) return;
+  const q = new URLSearchParams();
+  for (const k of Object.keys(DEFAULTS)) if (state[k] !== DEFAULTS[k]) q.set(k, typeof state[k] === 'boolean' ? (state[k] ? '1' : '0') : state[k]);
+  history.replaceState(null, '', q.toString() ? '#' + q : location.pathname + location.search);
+}
+const initQ = readHash();
+syncInputs();
+rebuild().then(() => { if (initQ.get('cam') === 'top') setView('top'); });
+window.__plateForge = { state, generate, build3MF, stlBinary, meshVolume, rebuild };
+</script>
+</body>
+</html>
