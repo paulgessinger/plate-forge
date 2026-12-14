@@ -7,8 +7,8 @@ and kettlebells, for two-colour 3D printing.
 - Thickness scales with weight: linear, constant-density, or fixed
 - Presets from 25 kg down to 0.5 kg in competition colours; small plates use a flat change-plate style
 - Dumbbells (hex or round heads) and kettlebells with the weight on their faces plus free
-  text (dumbbell handle, kettlebell top and bottom arc), as a flat-back version that
-  prints without supports or in full 3D
+  text (dumbbell handle, kettlebell top and bottom arc), in full 3D or as a
+  flat-backed half that prints without supports
 - Optional keychain loop on the top, left, right or both sides
 - Exports a 3MF with separate body and text parts (each with its colour), plus STLs and a ZIP of the full preset set
 
