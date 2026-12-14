@@ -50,6 +50,10 @@
   .chip:hover { border-color: var(--accent); }
   .chip.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
   .sw { width: 12px; height: 12px; border-radius: 50%; border: 1px solid rgba(0,0,0,.25); }
+  .modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 8px; background: var(--field); }
+  .modes button { padding: 6px 4px; border: 0; border-radius: 6px; background: none; color: var(--muted); font: inherit; cursor: pointer; }
+  .modes button:hover { color: var(--ink); }
+  .modes button[aria-pressed=true] { background: var(--panel); color: var(--ink); font-weight: 600; box-shadow: 0 0 0 1px var(--accent); }
   .btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
   button.b { padding: 8px 10px; border-radius: 7px; border: 1px solid var(--line); background: var(--field); color: var(--ink); font: inherit; cursor: pointer; }
   button.b:hover { border-color: var(--accent); }
@@ -76,18 +80,19 @@
 <div class="app">
   <aside>
     <h1>Plate Forge</h1>
-    <p class="sub">Parametric miniature weight plates · two-colour 3MF / STL</p>
+    <p class="sub">Parametric miniature plates, dumbbells and kettlebells · two-colour 3MF / STL</p>
+    <div id="modes" class="modes" role="group" aria-label="Type of weight"></div>
     <div id="presets" class="presets"></div>
     <div id="controls"></div>
     <details open>
       <summary>Export</summary>
       <div class="btns">
-        <button class="b primary" id="ex3mf">Download 3MF (plate + text parts)</button>
+        <button class="b primary" id="ex3mf">Download 3MF (body + text parts)</button>
         <button class="b" id="exstl">STL (merged)</button>
-        <button class="b" id="exstl2">STLs (plate + text, zip)</button>
+        <button class="b" id="exstl2">STLs (body + text, zip)</button>
         <button class="b primary" id="exset" style="background:transparent;color:var(--ink);border-color:var(--accent);font-weight:500">Download full preset set (ZIP of 3MFs)</button>
       </div>
-      <p class="hint" style="margin-top:8px">The 3MF holds one object with two parts (plate body + raised text), each tagged with its colour, ready to assign filaments in Bambu / Orca / Prusa. Print text side up.</p>
+      <p class="hint" style="margin-top:8px">The 3MF holds one object with two parts (body + raised text), each tagged with its colour, ready to assign filaments in Bambu / Orca / Prusa. Print text side up.</p>
     </details>
   </aside>
   <main>
@@ -128,6 +133,7 @@ const FONTS = {
 };
 
 const DEFAULTS = {
+  kind: 'plate',
   weight: 20, unit: 'kg', style: 'bumper',
   topText: 'OLYMPIC', bottomText: 'OLYMPIC', bottomFacing: 'out',
   smallTop: '{lb}LBS', smallBottom: '{kg}KG',
@@ -135,6 +141,11 @@ const DEFAULTS = {
   font: 'montserrat-600', textScale: 44, smallTextScale: 38, labelScale: 30, labelMatchWidth: true, letterSpacing: 0.4, embolden: 0.15, lineWidth: 0.42, rimGap: 1.2, textHeight: 0.4, smallTextHeight: 0.2, autoFit: true, bendText: true,
   diameter: 45, smallDiameter: 22, holeD: 8, hubD: 17, rimW: 1.5, relief: 0.6, smallHubD: 10, smallRimW: 1, smallRelief: 0.3, smallHubBevel: 0.3, smallRimBevelIn: 0.3, smallRimBevelOut: 0, hubBevel: 0.5, rimBevelIn: 0.5, rimBevelOut: 0.25, chamfer: 0.3, doubleSided: false,
   tMode: 'linear', tBase: 2, tPerKg: 0.2, smallTBase: 2.5, smallTPerKg: 0.4, volPerKg: 430, tFixed: 5, tMin: 1.6,
+  profile: 'flat', faceTextScale: 92, endText: false,
+  dbShape: 'hex', dbHeadBase: 17.5, dbHeadPerKg: 0.2, dbLenBase: 12.5, dbLenPerKg: 0.15, dbHandleD: 7, dbHandleText: '', dbHandleL: 22, dbBevel: 0.8,
+  kbTop: '', kbBottom: '', kbBottomFacing: 'in', kbTextScale: 32,
+  kbBodyBase: 22, kbBodyPerKg: 0.2, kbFace: 82, kbHandleD: 4.5, kbHandleW: 88, kbHandleH: 48,
+  loop: 'none', loopHole: 4, loopWall: 1.8, loopT: 2,
   plateColor: '#3550d8', textColor: '#ffffff',
 };
 
@@ -152,72 +163,130 @@ const PRESETS = [
   { w: 1, plate: '#2f9a4a', text: '#ffffff' },
   { w: 0.5, plate: '#f2f2f2', text: '#151515' },
 ];
-const presetOverrides = (pr) => ({ weight: pr.w, unit: 'kg', style: pr.w >= 5 ? 'bumper' : 'change', plateColor: pr.plate, textColor: pr.text });
+const DUMBBELLS = [1, 2, 4, 5, 7.5, 10, 12.5, 15, 20, 25, 30, 40].map((w) => ({ w, plate: '#26262a', text: '#ffffff' }));
+// Competition kettlebell colours.
+const KETTLEBELLS = [
+  { w: 4, plate: '#8fd3ee', text: '#151515' },
+  { w: 8, plate: '#ef6fa8', text: '#ffffff' },
+  { w: 12, plate: '#2f6fd0', text: '#ffffff' },
+  { w: 16, plate: '#f4d812', text: '#151515' },
+  { w: 20, plate: '#7a3fa8', text: '#ffffff' },
+  { w: 24, plate: '#2f9a4a', text: '#ffffff' },
+  { w: 28, plate: '#ee7d1e', text: '#ffffff' },
+  { w: 32, plate: '#d7262b', text: '#ffffff' },
+  { w: 36, plate: '#8b8d92', text: '#ffffff' },
+  { w: 40, plate: '#f2f2f2', text: '#151515' },
+  { w: 48, plate: '#c9a227', text: '#151515' },
+];
+const KINDS = {
+  plate: { label: 'Plate', presets: PRESETS, start: 20 },
+  dumbbell: { label: 'Dumbbell', presets: DUMBBELLS, start: 10 },
+  kettlebell: { label: 'Kettlebell', presets: KETTLEBELLS, start: 16 },
+};
+const kindOf = (p) => KINDS[p.kind] ? p.kind : 'plate';
+const presetOverrides = (pr, kind) => ({
+  weight: pr.w, unit: 'kg', plateColor: pr.plate, textColor: pr.text,
+  ...(kind === 'plate' ? { style: pr.w >= 5 ? 'bumper' : 'change' } : {}),
+});
 
-const isBumper = (p) => p.style === 'bumper';
+const isPlate = (p) => kindOf(p) === 'plate';
+const isDumbbell = (p) => kindOf(p) === 'dumbbell';
+const isKettlebell = (p) => kindOf(p) === 'kettlebell';
+const isBumper = (p) => isPlate(p) && p.style === 'bumper';
+const isChange = (p) => isPlate(p) && !isBumper(p);
+const hasArcs = (p) => isPlate(p) || (isKettlebell(p) && !!(p.kbTop.trim() || p.kbBottom.trim()));
+const hasLabels = (p) => isBumper(p) ? p.labels : !isPlate(p);
 const SCHEMA = [
   { title: 'Weight', open: true, fields: [
     { k: 'weight', label: 'Weight', type: 'number', step: 0.25, min: 0.05 },
     { k: 'unit', label: 'Unit', type: 'select', options: [['kg', 'kg'], ['lb', 'lb']] },
-    { k: 'style', label: 'Plate style', type: 'select', wide: true, options: [['bumper', 'Full plate — hub, rim, arc text + weight labels'], ['change', 'Change plate — small, arc text only']] },
+    { k: 'style', label: 'Plate style', type: 'select', wide: true, show: isPlate, options: [['bumper', 'Full plate — hub, rim, arc text + weight labels'], ['change', 'Change plate — small, arc text only']] },
   ] },
   { title: 'Text', open: true, fields: [
     { k: 'topText', label: 'Top arc', type: 'text', show: isBumper },
     { k: 'bottomText', label: 'Bottom arc', type: 'text', show: isBumper },
-    { k: 'smallTop', label: 'Top arc', type: 'text', show: (p) => !isBumper(p) },
-    { k: 'smallBottom', label: 'Bottom arc', type: 'text', show: (p) => !isBumper(p) },
+    { k: 'smallTop', label: 'Top arc', type: 'text', show: isChange },
+    { k: 'smallBottom', label: 'Bottom arc', type: 'text', show: isChange },
     { k: 'labels', label: 'Weight labels at 3 and 9 o\'clock', type: 'check', show: isBumper },
-    { k: 'label1', label: 'Label line 1', type: 'text', show: (p) => isBumper(p) && p.labels },
-    { k: 'label2', label: 'Label line 2', type: 'text', show: (p) => isBumper(p) && p.labels },
+    { k: 'label1', label: 'Label line 1', type: 'text', show: hasLabels },
+    { k: 'label2', label: 'Label line 2', type: 'text', show: hasLabels },
+    { k: 'dbHandleText', label: 'Handle text', type: 'text', wide: true, show: isDumbbell },
+    { k: 'kbTop', label: 'Top arc', type: 'text', show: isKettlebell },
+    { k: 'kbBottom', label: 'Bottom arc', type: 'text', show: isKettlebell },
     { hint: 'Placeholders: {w} weight as entered · {unit}/{UNIT} kg or KG · {kg} · {lb} (truncated to 1 decimal)' },
-    { k: 'labelMatchWidth', label: 'Scale number to the width of the line below', type: 'check', show: (p) => isBumper(p) && p.labels },
+    { k: 'labelMatchWidth', label: 'Scale number to the width of the line below', type: 'check', show: hasLabels },
     { k: 'labelOrient', label: 'Label orientation', type: 'select', show: (p) => isBumper(p) && p.labels, options: [['upright', 'Upright'], ['out', 'Radial, top outward'], ['in', 'Radial, top inward']] },
-    { k: 'bottomFacing', label: 'Bottom arc letters', type: 'select', options: [['out', 'Tops outward (symmetric)'], ['in', 'Tops inward (readable)']] },
+    { k: 'bottomFacing', label: 'Bottom arc letters', type: 'select', options: [['out', 'Tops outward (symmetric)'], ['in', 'Tops inward (readable)']], show: isPlate },
+    { k: 'kbBottomFacing', label: 'Bottom arc letters', type: 'select', options: [['in', 'Tops inward (readable)'], ['out', 'Tops outward (symmetric)']], show: (p) => isKettlebell(p) && hasArcs(p) },
     { k: 'font', label: 'Font', type: 'select', options: [...Object.entries(FONTS).map(([k, v]) => [k, v[0]]), ['custom', 'Custom (upload)…']] },
     { k: '_fontfile', label: 'Font file (.ttf/.otf/.woff)', type: 'file', show: (p) => p.font === 'custom' },
-    { k: 'bendText', label: 'Bend letters along the arc (off: rigid letters)', type: 'check' },
-    { k: 'autoFit', label: 'Auto-shrink arc text if it collides', type: 'check' },
+    { k: 'bendText', label: 'Bend letters along the arc (off: rigid letters)', type: 'check', show: hasArcs },
+    { k: 'autoFit', label: 'Auto-shrink arc text if it collides', type: 'check', show: hasArcs },
     { k: 'textScale', label: 'Arc text height (% of ring)', type: 'number', step: 1, min: 10, max: 95, show: isBumper },
-    { k: 'smallTextScale', label: 'Arc text height (% of ring)', type: 'number', step: 1, min: 10, max: 95, show: (p) => !isBumper(p) },
+    { k: 'smallTextScale', label: 'Arc text height (% of ring)', type: 'number', step: 1, min: 10, max: 95, show: isChange },
     { k: 'labelScale', label: 'Label height (% of ring)', type: 'number', step: 1, min: 10, max: 60, show: isBumper },
+    { k: 'kbTextScale', label: 'Arc text height (% of face radius)', type: 'number', step: 1, min: 10, max: 60, wide: true, show: (p) => isKettlebell(p) && hasArcs(p) },
+    { k: 'faceTextScale', label: 'Text size (% of largest that fits)', type: 'number', step: 1, min: 10, max: 100, wide: true, show: (p) => !isPlate(p) },
+    { k: 'endText', label: 'Text on the end faces too', type: 'check', show: isDumbbell },
     { k: 'embolden', label: 'Embolden strokes (mm per side)', type: 'number', step: 0.05, min: 0 },
     { k: 'lineWidth', label: 'Nozzle line width (mm)', type: 'number', step: 0.01, min: 0.1 },
     { k: 'letterSpacing', label: 'Letter spacing (mm)', type: 'number', step: 0.1 },
-    { k: 'rimGap', label: 'Text ↔ rim bevel gap (mm)', type: 'number', step: 0.1, min: 0 },
-    { k: 'textHeight', label: 'Text raise (mm)', type: 'number', step: 0.1, min: 0.1, show: isBumper },
-    { k: 'smallTextHeight', label: 'Text raise (mm)', type: 'number', step: 0.1, min: 0.1, show: (p) => !isBumper(p) },
+    { k: 'rimGap', label: 'Text ↔ rim bevel gap (mm)', type: 'number', step: 0.1, min: 0, show: isPlate },
+    { k: 'textHeight', label: 'Text raise (mm)', type: 'number', step: 0.1, min: 0.1, show: (p) => !isChange(p) },
+    { k: 'smallTextHeight', label: 'Text raise (mm)', type: 'number', step: 0.1, min: 0.1, show: isChange },
   ] },
   { title: 'Thickness', open: true, fields: [
-    { k: 'tMode', label: 'Thickness scaling', type: 'select', wide: true, options: [['linear', 'Linear: base + mm per kg'], ['volume', 'Constant density: volume ∝ weight'], ['fixed', 'Fixed']] },
+    { k: 'tMode', label: 'Thickness scaling', type: 'select', wide: true, show: isPlate, options: [['linear', 'Linear: base + mm per kg'], ['volume', 'Constant density: volume ∝ weight'], ['fixed', 'Fixed']] },
     { k: 'tBase', label: 'Base (mm)', type: 'number', step: 0.1, show: (p) => p.tMode === 'linear' && isBumper(p) },
     { k: 'tPerKg', label: 'mm per kg', type: 'number', step: 0.01, show: (p) => p.tMode === 'linear' && isBumper(p) },
-    { k: 'smallTBase', label: 'Base (mm)', type: 'number', step: 0.1, show: (p) => p.tMode === 'linear' && !isBumper(p) },
-    { k: 'smallTPerKg', label: 'mm per kg', type: 'number', step: 0.01, show: (p) => p.tMode === 'linear' && !isBumper(p) },
-    { k: 'volPerKg', label: 'mm³ per kg', type: 'number', step: 50, show: (p) => p.tMode === 'volume', hint: 'Plate thickness = weight × this ÷ face area, so smaller plates get thicker.' },
-    { k: 'tFixed', label: 'Thickness (mm)', type: 'number', step: 0.1, show: (p) => p.tMode === 'fixed' },
-    { k: 'tMin', label: 'Minimum (mm)', type: 'number', step: 0.1 },
+    { k: 'smallTBase', label: 'Base (mm)', type: 'number', step: 0.1, show: (p) => p.tMode === 'linear' && isChange(p) },
+    { k: 'smallTPerKg', label: 'mm per kg', type: 'number', step: 0.01, show: (p) => p.tMode === 'linear' && isChange(p) },
+    { k: 'volPerKg', label: 'mm³ per kg', type: 'number', step: 50, show: (p) => isPlate(p) && p.tMode === 'volume', hint: 'Plate thickness = weight × this ÷ face area, so smaller plates get thicker.' },
+    { k: 'tFixed', label: 'Thickness (mm)', type: 'number', step: 0.1, show: (p) => isPlate(p) && p.tMode === 'fixed' },
+    { k: 'tMin', label: 'Minimum (mm)', type: 'number', step: 0.1, show: isPlate },
   ] },
   { title: 'Dimensions', open: true, fields: [
     { k: 'diameter', label: 'Diameter (mm)', type: 'number', step: 1, min: 10, show: isBumper },
-    { k: 'smallDiameter', label: 'Diameter (mm)', type: 'number', step: 1, min: 10, show: (p) => !isBumper(p) },
-    { k: 'holeD', label: 'Bore (mm)', type: 'number', step: 0.1, min: 0 },
+    { k: 'smallDiameter', label: 'Diameter (mm)', type: 'number', step: 1, min: 10, show: isChange },
+    { k: 'holeD', label: 'Bore (mm)', type: 'number', step: 0.1, min: 0, show: isPlate },
     { k: 'hubD', label: 'Hub ring Ø (mm)', type: 'number', step: 0.5, show: isBumper },
     { k: 'rimW', label: 'Rim width (mm)', type: 'number', step: 0.1, min: 0, show: isBumper },
     { k: 'relief', label: 'Hub/rim height (mm)', type: 'number', step: 0.1, min: 0, show: isBumper },
-    { k: 'smallHubD', label: 'Hub ring Ø (mm)', type: 'number', step: 0.5, show: (p) => !isBumper(p) },
-    { k: 'smallRimW', label: 'Rim width (mm)', type: 'number', step: 0.1, min: 0, show: (p) => !isBumper(p) },
-    { k: 'smallRelief', label: 'Hub/rim height (mm)', type: 'number', step: 0.1, min: 0, show: (p) => !isBumper(p), hint: '0 = flat face' },
+    { k: 'smallHubD', label: 'Hub ring Ø (mm)', type: 'number', step: 0.5, show: isChange },
+    { k: 'smallRimW', label: 'Rim width (mm)', type: 'number', step: 0.1, min: 0, show: isChange },
+    { k: 'smallRelief', label: 'Hub/rim height (mm)', type: 'number', step: 0.1, min: 0, show: isChange, hint: '0 = flat face' },
     { k: 'hubBevel', label: 'Hub outer bevel (mm)', type: 'number', step: 0.05, min: 0, show: (p) => isBumper(p) && p.relief > 0 },
-    { k: 'smallHubBevel', label: 'Hub outer bevel (mm)', type: 'number', step: 0.05, min: 0, show: (p) => !isBumper(p) && p.smallRelief > 0 },
+    { k: 'smallHubBevel', label: 'Hub outer bevel (mm)', type: 'number', step: 0.05, min: 0, show: (p) => isChange(p) && p.smallRelief > 0 },
     { k: 'rimBevelIn', label: 'Rim inner bevel (mm)', type: 'number', step: 0.05, min: 0, show: (p) => isBumper(p) && p.relief > 0 },
-    { k: 'smallRimBevelIn', label: 'Rim inner bevel (mm)', type: 'number', step: 0.05, min: 0, show: (p) => !isBumper(p) && p.smallRelief > 0 },
+    { k: 'smallRimBevelIn', label: 'Rim inner bevel (mm)', type: 'number', step: 0.05, min: 0, show: (p) => isChange(p) && p.smallRelief > 0 },
     { k: 'rimBevelOut', label: 'Rim outer chamfer (mm)', type: 'number', step: 0.05, min: 0, show: (p) => isBumper(p) && p.relief > 0 },
-    { k: 'smallRimBevelOut', label: 'Rim outer chamfer (mm)', type: 'number', step: 0.05, min: 0, show: (p) => !isBumper(p) && p.smallRelief > 0 },
-    { k: 'chamfer', label: 'Bottom edge chamfer (mm)', type: 'number', step: 0.1, min: 0 },
-    { k: 'doubleSided', label: 'Double-sided (text on both faces)', type: 'check', wide: true },
+    { k: 'smallRimBevelOut', label: 'Rim outer chamfer (mm)', type: 'number', step: 0.05, min: 0, show: (p) => isChange(p) && p.smallRelief > 0 },
+    { k: 'chamfer', label: 'Bottom edge chamfer (mm)', type: 'number', step: 0.1, min: 0, show: isPlate },
+    { k: 'profile', label: 'Shape', type: 'select', wide: true, show: (p) => !isPlate(p), options: [['flat', 'Flat back (prints without supports)'], ['full', 'Full 3D (needs supports)']] },
+    { k: 'dbShape', label: 'Heads', type: 'select', wide: true, show: isDumbbell, options: [['hex', 'Hexagonal'], ['round', 'Round, with a flat for the text']] },
+    { k: 'dbHeadBase', label: 'Head Ø base (mm)', type: 'number', step: 0.5, min: 4, show: isDumbbell },
+    { k: 'dbHeadPerKg', label: 'Head Ø mm per kg', type: 'number', step: 0.05, min: 0, show: isDumbbell },
+    { k: 'dbLenBase', label: 'Head length base (mm)', type: 'number', step: 0.5, min: 2, show: isDumbbell },
+    { k: 'dbLenPerKg', label: 'Head length mm per kg', type: 'number', step: 0.05, min: 0, show: isDumbbell },
+    { k: 'dbHandleD', label: 'Handle Ø (mm)', type: 'number', step: 0.5, min: 1, show: isDumbbell },
+    { k: 'dbHandleL', label: 'Handle length (mm)', type: 'number', step: 1, min: 1, show: isDumbbell },
+    { k: 'dbBevel', label: 'Head end bevel (mm)', type: 'number', step: 0.1, min: 0, show: isDumbbell },
+    { k: 'kbBodyBase', label: 'Body Ø base (mm)', type: 'number', step: 0.5, min: 5, show: isKettlebell },
+    { k: 'kbBodyPerKg', label: 'Body Ø mm per kg', type: 'number', step: 0.05, min: 0, show: isKettlebell },
+    { k: 'kbHandleW', label: 'Handle width (% of body)', type: 'number', step: 1, min: 30, max: 120, show: isKettlebell },
+    { k: 'kbHandleH', label: 'Handle height (% of body)', type: 'number', step: 1, min: 10, max: 100, show: isKettlebell },
+    { k: 'kbHandleD', label: 'Handle Ø (mm)', type: 'number', step: 0.5, min: 1, show: isKettlebell },
+    { k: 'kbFace', label: 'Flat face Ø (% of body)', type: 'number', step: 1, min: 30, max: 92, show: isKettlebell },
+    { k: 'doubleSided', label: 'Double-sided (text on both faces)', type: 'check', wide: true, show: (p) => isPlate(p) || p.profile === 'full' },
+  ] },
+  { title: 'Keychain loop', open: true, fields: [
+    { k: 'loop', label: 'Loop', type: 'select', wide: true, options: [['none', 'None'], ['top', 'Top'], ['left', 'Left side'], ['right', 'Right side'], ['both', 'Both sides']] },
+    { k: 'loopHole', label: 'Hole Ø (mm)', type: 'number', step: 0.5, min: 1, show: (p) => p.loop !== 'none' },
+    { k: 'loopWall', label: 'Ring width (mm)', type: 'number', step: 0.1, min: 0.4, show: (p) => p.loop !== 'none' },
+    { k: 'loopT', label: 'Loop thickness (mm)', type: 'number', step: 0.1, min: 0.4, show: (p) => p.loop !== 'none' },
   ] },
   { title: 'Colours', open: false, fields: [
-    { k: 'plateColor', label: 'Plate', type: 'color' },
+    { k: 'plateColor', label: 'Body', type: 'color' },
     { k: 'textColor', label: 'Text', type: 'color' },
   ] },
 ];
@@ -454,59 +523,54 @@ function flipWinding(g) {
 }
 
 // ---------------------------------------------------------------- text geometry
-function buildText(p, font, faceZ, t) {
-  const [rIn, rOut] = ringBounds(p);
-  const ringW = rOut - rIn;
-  const rc = (rIn + rOut) / 2; // weight labels sit mid-ring
-  // Arc text is top-aligned: its outer edge stays a fixed gap inside the rim, and larger text grows inward.
-  const dm = plateDims(p), R = plateDiameter(p) / 2;
-  const rEdge = (dm.relief > 0 && dm.rimW > 0 ? R - dm.rimW : R) - p.rimGap;
-  const topTxt = fillTemplate(isBumper(p) ? p.topText : p.smallTop, p).trim();
-  const botTxt = fillTemplate(isBumper(p) ? p.bottomText : p.smallBottom, p).trim();
-  const warnings = [];
-
-  // weight labels (laid out once; arc text is fitted around them)
-  const labelContours = [];
-  let labelHalf = 0, labelMinH = Infinity;
-  if (isBumper(p) && p.labels) {
-    const lines = [fillTemplate(p.label1, p), fillTemplate(p.label2, p)].map((s) => s.trim()).filter(Boolean);
-    if (lines.length) {
-      let lc = ringW * p.labelScale / 100;
-      const build = (lc) => {
-        const gap = lc * 0.38, sp = p.letterSpacing * 0.5;
-        const hs = lines.map(() => lc);
-        let ls = lines.map((s) => layoutLine(font, s, lc, sp));
-        // Scale the number (line 1) so it's as wide as the unit line beneath it.
-        if (p.labelMatchWidth && ls.length === 2 && ls[0].width > 0) {
-          const f = Math.max(0.6, Math.min(1.8, ls[1].width / ls[0].width));
-          hs[0] = lc * f; ls[0] = layoutLine(font, lines[0], hs[0], sp * f);
-        }
-        const H = hs.reduce((a, b) => a + b, 0) + (lines.length - 1) * gap;
-        return { ls, hs, H, gap, W: Math.max(...ls.map((l) => l.width)) };
-      };
-      let B = build(lc);
-      const radialExt = p.labelOrient === 'upright' ? B.W : B.H;
-      if (radialExt > ringW * 0.92) { lc *= ringW * 0.92 / radialExt; B = build(lc); }
-      labelMinH = Math.min(...B.hs);
-      const tangExt = p.labelOrient === 'upright' ? B.H : B.W;
-      labelHalf = Math.atan2(tangExt / 2, rc);
-      for (const side of [-1, 1]) {
-        const rot = p.labelOrient === 'upright' ? 0 : (p.labelOrient === 'out' ? -side : side) * Math.PI / 2;
-        const cs = Math.cos(rot), sn = Math.sin(rot), cx = side * rc;
-        let top = B.H / 2;
-        B.ls.forEach((l, i) => {
-          const base = top - B.hs[i]; top = base - B.gap;
-          for (const c of l.contours) labelContours.push(c.map(([x, y]) => {
-            const yy = y + base;
-            return [cx + x * cs - yy * sn, x * sn + yy * cs];
-          }));
-        });
-      }
-    }
+const labelLines = (p) => [fillTemplate(p.label1, p), fillTemplate(p.label2, p)].map((s) => s.trim()).filter(Boolean);
+// Stack the label lines at cap height lc.
+function layoutBlock(p, font, lines, lc) {
+  const gap = lc * 0.38, sp = p.letterSpacing * 0.5;
+  const hs = lines.map(() => lc);
+  const ls = lines.map((s) => layoutLine(font, s, lc, sp));
+  // Scale the number (line 1) so it's as wide as the unit line beneath it.
+  if (p.labelMatchWidth && ls.length === 2 && ls[0].width > 0) {
+    const f = Math.max(0.6, Math.min(1.8, ls[1].width / ls[0].width));
+    hs[0] = lc * f; ls[0] = layoutLine(font, lines[0], hs[0], sp * f);
   }
+  const H = hs.reduce((a, b) => a + b, 0) + (lines.length - 1) * gap;
+  return { ls, hs, H, gap, W: Math.max(...ls.map((l) => l.width)) };
+}
+// Contours of a block, centred on the origin.
+function blockContours(B) {
+  let top = B.H / 2; const out = [];
+  B.ls.forEach((l, i) => {
+    const base = top - B.hs[i]; top = base - B.gap;
+    for (const c of l.contours) out.push(c.map(([x, y]) => [x, y + base]));
+  });
+  return out;
+}
+// Largest block that fits a w × h box, times the text size setting. For a round face, give the radius
+// the top and bottom corners may reach instead; the block moves off centre (dy) when they differ.
+function fitBlock(p, font, lines, { w, h, rTop, rBot = rTop }) {
+  if (!lines.length) return null;
+  let lc = 2, B = layoutBlock(p, font, lines, lc);
+  if (!(B.W > 0)) return null;
+  const reach = (r, x) => Math.sqrt(Math.max(0, r * r - x * x));
+  const fit = (B) => {
+    if (!rTop) return Math.min(w / B.W, h / B.H);
+    let lo = 0, hi = 2 * Math.min(rTop, rBot) / B.W;
+    for (let i = 0; i < 40; i++) { const f = (lo + hi) / 2, x = f * B.W / 2; if (f * B.H <= reach(rTop, x) + reach(rBot, x)) lo = f; else hi = f; }
+    return lo;
+  };
+  for (let i = 0; i < 8; i++) { lc *= fit(B); B = layoutBlock(p, font, lines, lc); } // spacing is absolute, so iterate
+  const dy = rTop ? (reach(rTop, B.W / 2) - reach(rBot, B.W / 2)) / 2 : 0;
+  return { ...layoutBlock(p, font, lines, lc * p.faceTextScale / 100), dy };
+}
+// Printability: strokes narrower than two extrusion lines get dropped or fragmented by slicers.
+function strokeWarning(p, font, capH, what) {
+  const w = stemRatio(font) * capH + 2 * p.embolden;
+  return w < 2 * p.lineWidth ? [`${what} strokes are ≈${fmt(w, 2)} mm — under two ${p.lineWidth} mm lines, so the slicer may drop parts of letters. Increase the text size or Embolden, or pick a bolder font.`] : [];
+}
 
-  // arc text, optionally shrunk until it clears the labels / the other arc
-  const margin = 0.06; // rad
+// Arc text top and bottom with its outer edge at rEdge, optionally shrunk until it clears the side labels / the other arc.
+function fitArcs(p, font, { topTxt, botTxt, rEdge, facing: botFacing, capH, labelHalf = 0, margin = 0.06 }) { // margin: rad
   const layoutArcs = (capH, spacing) => {
     const contours = [], spans = [];
     const rm = rEdge - capH / 2; // mid-height radius of the arc text
@@ -532,25 +596,60 @@ function buildText(p, font, faceZ, t) {
       });
       return L.width / 2 / rm;
     };
-    spans.push(arc(topTxt, Math.PI / 2, 'out'), arc(botTxt, -Math.PI / 2, p.bottomFacing));
+    spans.push(arc(topTxt, Math.PI / 2, 'out'), arc(botTxt, -Math.PI / 2, botFacing));
     const fits = labelHalf > 0
       ? Math.max(...spans) <= Math.PI / 2 - labelHalf - margin
       : spans[0] + spans[1] <= Math.PI - 2 * margin;
     return { contours, spans, fits };
   };
-  let capH = ringW * (isBumper(p) ? p.textScale : p.smallTextScale) / 100, spacing = p.letterSpacing;
-  let A = layoutArcs(capH, spacing);
+  let spacing = p.letterSpacing, A = layoutArcs(capH, spacing), shrunk = false;
   if (!A.fits && p.autoFit) {
     for (let i = 0; i < 30 && !A.fits; i++) { capH *= 0.96; spacing *= 0.96; A = layoutArcs(capH, spacing); }
-    if (A.fits) warnings.push(`Auto-fit shrank arc text to ${fmt(capH, 1)} mm.`);
+    shrunk = A.fits;
   }
+  return { ...A, capH, shrunk };
+}
+
+function buildText(p, font, faceZ, t) {
+  const [rIn, rOut] = ringBounds(p);
+  const ringW = rOut - rIn;
+  const rc = (rIn + rOut) / 2; // weight labels sit mid-ring
+  // Arc text is top-aligned: its outer edge stays a fixed gap inside the rim, and larger text grows inward.
+  const dm = plateDims(p), R = plateDiameter(p) / 2;
+  const rEdge = (dm.relief > 0 && dm.rimW > 0 ? R - dm.rimW : R) - p.rimGap;
+  const topTxt = fillTemplate(isBumper(p) ? p.topText : p.smallTop, p).trim();
+  const botTxt = fillTemplate(isBumper(p) ? p.bottomText : p.smallBottom, p).trim();
+  const warnings = [];
+
+  // weight labels (laid out once; arc text is fitted around them)
+  const labelContours = [];
+  let labelHalf = 0, labelMinH = Infinity;
+  if (isBumper(p) && p.labels) {
+    const lines = labelLines(p);
+    if (lines.length) {
+      let lc = ringW * p.labelScale / 100;
+      const build = (lc) => layoutBlock(p, font, lines, lc);
+      let B = build(lc);
+      const radialExt = p.labelOrient === 'upright' ? B.W : B.H;
+      if (radialExt > ringW * 0.92) { lc *= ringW * 0.92 / radialExt; B = build(lc); }
+      labelMinH = Math.min(...B.hs);
+      const tangExt = p.labelOrient === 'upright' ? B.H : B.W;
+      labelHalf = Math.atan2(tangExt / 2, rc);
+      for (const side of [-1, 1]) {
+        const rot = p.labelOrient === 'upright' ? 0 : (p.labelOrient === 'out' ? -side : side) * Math.PI / 2;
+        const cs = Math.cos(rot), sn = Math.sin(rot), cx = side * rc;
+        for (const c of blockContours(B)) labelContours.push(c.map(([x, y]) => [cx + x * cs - y * sn, x * sn + y * cs]));
+      }
+    }
+  }
+
+  const A = fitArcs(p, font, { topTxt, botTxt, rEdge, facing: p.bottomFacing, capH: ringW * (isBumper(p) ? p.textScale : p.smallTextScale) / 100, labelHalf });
+  const capH = A.capH;
+  if (A.shrunk) warnings.push(`Auto-fit shrank arc text to ${fmt(capH, 1)} mm.`);
   if (!A.fits) warnings.push(labelHalf > 0 ? 'Arc text runs into the weight labels — reduce text height or letter spacing, or shorten the text.' : 'Top and bottom arc texts overlap — reduce text height or letter spacing.');
   if (rEdge - capH < rIn - 0.3) warnings.push('Arc text reaches the hub ring — reduce text height or the gap to the rim.');
-  // Printability: strokes narrower than two extrusion lines get dropped or fragmented by slicers.
-  const minStroke = 2 * p.lineWidth, stem = stemRatio(font);
-  const arcStroke = stem * capH + 2 * p.embolden, labStroke = stem * labelMinH + 2 * p.embolden;
-  if (A.contours.length && arcStroke < minStroke) warnings.push(`Arc text strokes are ≈${fmt(arcStroke, 2)} mm — under two ${p.lineWidth} mm lines, so the slicer may drop parts of letters. Increase text height or Embolden, or pick a bolder font.`);
-  if (labelContours.length && labStroke < minStroke) warnings.push(`Weight label strokes are ≈${fmt(labStroke, 2)} mm — under two ${p.lineWidth} mm lines, so the slicer may drop parts. Increase label height or Embolden, or pick a bolder font.`);
+  if (A.contours.length) warnings.push(...strokeWarning(p, font, capH, 'Arc text'));
+  if (labelContours.length) warnings.push(...strokeWarning(p, font, labelMinH, 'Weight label'));
   const contours = [...A.contours, ...labelContours];
 
   if (!contours.length) return { geo: null, warnings };
@@ -612,12 +711,211 @@ function mergeGeos(list) {
   return g;
 }
 
+// ---------------------------------------------------------------- solids (dumbbells, kettlebells, keychain loops)
+// Booleans come from Manifold (WASM), loaded only when a model needs them.
+const MANIFOLD_URL = 'https://cdn.jsdelivr.net/npm/manifold-3d@3.2.1/manifold.js';
+let manifoldP = null;
+function getManifold() {
+  manifoldP ??= import(MANIFOLD_URL).then(async (m) => { const M = await m.default(); M.setup(); return M; })
+    .catch((e) => { manifoldP = null; throw new Error('Could not load the solid modeller: ' + e.message); });
+  return manifoldP;
+}
+// Runs fn(M, k) and frees every WASM solid passed through k() afterwards.
+async function withManifold(fn) {
+  const M = await getManifold(), live = [];
+  try { return fn(M, (o) => { live.push(o); return o; }); }
+  finally { for (const o of live) o.delete(); }
+}
+const toManifold = (M, g) => new M.Manifold(new M.Mesh({ numProp: 3, vertProperties: new Float32Array(g.attributes.position.array), triVerts: new Uint32Array(g.index.array) }));
+function fromManifold(m) {
+  const mesh = m.getMesh(), g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(mesh.vertProperties), 3));
+  g.setIndex(new THREE.BufferAttribute(new Uint32Array(mesh.triVerts), 1));
+  return g;
+}
+
+const LOOP_DIRS = { top: [90], left: [180], right: [0], both: [0, 180] };
+const loopDirs = (p) => LOOP_DIRS[p.loop] || [];
+// Keychain eyelets. anchor(deg) -> { at, embed, z0, maxT }: where the body's edge is in that direction,
+// how far the tab reaches into it, and the tab's height range (centred on z0 if `mid`).
+function makeLoops(M, k, p, anchor) {
+  const hole = Math.max(0.5, p.loopHole / 2), ro = hole + Math.max(0.4, p.loopWall);
+  return loopDirs(p).map((deg) => {
+    const { at, embed, z0, maxT, mid } = anchor(deg);
+    const h = Math.max(0.4, Math.min(p.loopT, maxT)), z = mid ? z0 - h / 2 : z0;
+    const cx = at + hole + 0.6, len = cx - (at - embed); // 0.6 mm of tab between the body and the hole
+    const ring = k(k(M.Manifold.cylinder(h, ro, ro, 64)).translate([cx, 0, z]));
+    const neck = k(k(M.Manifold.cube([len, 2 * ro, h])).translate([at - embed, -ro, z]));
+    const bore = k(k(M.Manifold.cylinder(h + 2, hole, hole, 64)).translate([cx, 0, z - 1]));
+    return k(k(k(ring.add(neck)).subtract(bore)).rotate([0, 0, deg]));
+  });
+}
+
+function addPlateLoops(p, plate, t) {
+  const R = plateDiameter(p) / 2, d = plateDims(p);
+  const rim = t - plate.faceZ > 0 && d.rimW > 0;
+  return withManifold((M, k) => {
+    // Stay inside the rim so the tab never shows on the recessed face.
+    const embed = rim ? Math.min(1.2, d.rimW * 0.6) : 1.2;
+    // Without a rim, stay a hair off the faces: exactly coplanar surfaces leave sliver triangles.
+    const z0 = p.doubleSided && !rim ? plate.backZ + 0.02 : 0;
+    const tabs = makeLoops(M, k, p, () => ({ at: R, embed: R * 0.3, z0, maxT: (rim ? t : plate.faceZ - 0.02) - z0 }));
+    const core = k(k(M.Manifold.cylinder(t + 2, R - embed, R - embed, 192)).translate([0, 0, -1]));
+    const trimmed = tabs.map((s) => k(s.subtract(core)));
+    return fromManifold(k(M.Manifold.union([k(toManifold(M, plate.geo)), ...trimmed])));
+  });
+}
+
+// Extruded text for a block, standing on z = 0.
+const raise = (p, contours) => extrudeShapes(contoursToShapes(contours, p.embolden), p.textHeight);
+const raiseBlock = (p, B) => raise(p, blockContours(B)).translate(0, B.dy, 0);
+// Mirror-image-free copy of front text onto the opposite face (body centred on z = 0).
+const backCopy = (g) => g.clone().rotateY(Math.PI);
+
+// Both are modelled centred on z = 0 and lie on their back; 'flat' keeps only the upper half.
+function dumbbellDims(p) {
+  const kg = toKg(p), R = (p.dbHeadBase + p.dbHeadPerKg * kg) / 2, L = p.dbLenBase + p.dbLenPerKg * kg;
+  const hex = p.dbShape !== 'round';
+  const Rv = hex ? R / Math.cos(Math.PI / 6) : R; // R is half the width across flats
+  const faceZ = hex ? R : R * 0.82;
+  const faceW = 2 * Math.sqrt(Rv * Rv - faceZ * faceZ), rh = Math.min(p.dbHandleD / 2, R * 0.8);
+  return { hex, R, Rv, L, faceZ, faceW, bevel: Math.max(0, Math.min(p.dbBevel, L * 0.3, R * 0.4)),
+    rh, half: p.dbHandleL / 2 + L,
+    barZ: 0.75 * rh }; // flat on the handle, cut only when it carries text
+}
+async function buildDumbbell(p, font) {
+  const d = dumbbellDims(p), full = p.profile === 'full', warnings = [];
+  const barText = fillTemplate(p.dbHandleText, p).trim();
+  const plate = await withManifold((M, k) => {
+    const n = d.hex ? 6 : 128, pts = [];
+    for (const [x, r] of [[0, d.Rv - d.bevel], [d.bevel, d.Rv], [d.L - d.bevel, d.Rv], [d.L, d.Rv - d.bevel]])
+      for (let i = 0; i < n; i++) { const a = i / n * 2 * Math.PI; pts.push([x, r * Math.cos(a), r * Math.sin(a)]); } // hex: vertices at ±y, flats facing ±z
+    let head = k(M.Manifold.hull(pts));
+    if (!d.hex) head = k(k(head.trimByPlane([0, 0, -1], -d.faceZ)).trimByPlane([0, 0, 1], -d.faceZ));
+    const right = k(head.translate([d.half - d.L, 0, 0])), left = k(head.translate([-d.half, 0, 0]));
+    let bar = k(k(M.Manifold.cylinder(p.dbHandleL + 2, d.rh, d.rh, 64, true)).rotate([0, 90, 0]));
+    if (barText) {
+      bar = k(bar.trimByPlane([0, 0, -1], -d.barZ));
+      if (full) bar = k(bar.trimByPlane([0, 0, 1], -d.barZ));
+    }
+    const loops = makeLoops(M, k, p, (deg) => deg === 90
+      ? { at: d.rh, embed: d.rh, z0: 0, mid: full, maxT: d.rh * (full ? 1.4 : 0.7) }
+      : { at: d.half, embed: Math.min(2, d.L / 2), z0: 0, mid: full, maxT: d.R });
+    const all = k(M.Manifold.union([right, left, bar, ...loops]));
+    return fromManifold(full ? all : k(all.trimByPlane([0, 0, 1], 0)));
+  });
+  if (p.loop === 'top' && 2 * (p.loopHole / 2 + p.loopWall) > p.dbHandleL) warnings.push('The keychain loop is wider than the handle — make the loop smaller or the handle longer.');
+
+  const texts = [], lines = labelLines(p);
+  const B = fitBlock(p, font, lines, { w: d.L - 2 * d.bevel - 0.6, h: d.faceW - 0.8 });
+  if (B) {
+    warnings.push(...strokeWarning(p, font, Math.min(...B.hs), 'Label'));
+    const g = raiseBlock(p, B).translate(0, 0, d.faceZ);
+    for (const sx of [-1, 1]) texts.push(g.clone().translate(sx * (d.half - d.L / 2), 0, 0));
+  }
+  const H = barText && fitBlock(p, font, [barText], { w: p.dbHandleL - 1.2, h: 2 * Math.sqrt(d.rh ** 2 - d.barZ ** 2) - 0.8 });
+  if (H) {
+    warnings.push(...strokeWarning(p, font, H.hs[0], 'Handle text'));
+    texts.push(raiseBlock(p, H).translate(0, 0, d.barZ));
+  }
+  if (full && p.doubleSided) texts.push(...texts.map(backCopy));
+  if (p.endText) {
+    // Full: two lines centred on the end. Flat back: one line on the half that is left.
+    const r = d.R - d.bevel;
+    const E = full ? fitBlock(p, font, lines, { rTop: r * 0.85 })
+      : fitBlock(p, font, lines.length ? [lines.join(' ')] : [], { w: r * 1.45, h: r * 0.62 });
+    const sides = [0, 180].filter((deg) => !loopDirs(p).includes(deg));
+    if (sides.length < 2) warnings.push('End text is left off where the keychain loop sits.');
+    if (E && sides.length) {
+      warnings.push(...strokeWarning(p, font, Math.min(...E.hs), 'End text'));
+      const V = (x, y, z) => new THREE.Vector3(x, y, z);
+      const g = raiseBlock(p, E);
+      for (const deg of sides) {
+        const s = deg ? -1 : 1; // reading direction, up, outward normal
+        texts.push(g.clone().applyMatrix4(new THREE.Matrix4().makeBasis(V(0, s, 0), V(0, 0, 1), V(s, 0, 0))).translate(s * d.half, 0, full ? 0 : r * 0.45));
+      }
+    }
+  }
+  return { plate, texts, lift: full ? d.faceZ : 0, warnings };
+}
+
+function kettlebellDims(p) {
+  const R = (p.kbBodyBase + p.kbBodyPerKg * toKg(p)) / 2;
+  const rf = R * Math.max(0.2, Math.min(0.95, p.kbFace / 100)), faceZ = Math.sqrt(R * R - rf * rf);
+  const rh = Math.min(p.kbHandleD / 2, R * 0.4);
+  // Handle centreline: horns rise from inside the body to a straight grip.
+  const w = Math.max(rh * 2, R * p.kbHandleW / 100 - rh);
+  const top = R + Math.max(rh * 2 + 0.5, 2 * R * p.kbHandleH / 100) - rh;
+  return { R, rf, faceZ, rh, w, top, base: -R * 0.84 };
+}
+async function buildKettlebell(p, font) {
+  const d = kettlebellDims(p), full = p.profile === 'full', warnings = [];
+  const plate = await withManifold((M, k) => {
+    let body = k(k(M.Manifold.sphere(d.R, 160)).trimByPlane([0, 0, -1], -d.faceZ));
+    body = k(k(body.trimByPlane([0, 0, 1], -d.faceZ)).trimByPlane([0, 1, 0], d.base));
+    const loops = makeLoops(M, k, p, (deg) => deg === 90
+      ? { at: d.top + d.rh, embed: d.rh, z0: 0, mid: full, maxT: d.rh * (full ? 1.6 : 0.8) }
+      : { at: d.R, embed: Math.min(2.5, d.R * 0.3), z0: 0, mid: full, maxT: d.R * 0.5 });
+    const all = k(M.Manifold.union([body, k(toManifold(M, handleTube(d))), ...loops]));
+    return fromManifold(full ? all : k(all.trimByPlane([0, 0, 1], 0)));
+  });
+  if (d.rh > d.faceZ) warnings.push('The handle is thicker than the body — reduce the handle or flat face diameter.');
+  const rEdge = d.rf - 0.5, topTxt = fillTemplate(p.kbTop, p).trim(), botTxt = fillTemplate(p.kbBottom, p).trim();
+  const A = fitArcs(p, font, { topTxt, botTxt, rEdge, facing: p.kbBottomFacing, capH: d.rf * p.kbTextScale / 100, margin: 0.14 });
+  if (A.contours.length) {
+    if (A.shrunk) warnings.push(`Auto-fit shrank arc text to ${fmt(A.capH, 1)} mm.`);
+    if (!A.fits) warnings.push('Arc text runs into itself — reduce its height or shorten it.');
+    warnings.push(...strokeWarning(p, font, A.capH, 'Arc text'));
+  }
+  // The label fills the rest of the face; an arc reaching far round limits both its ends.
+  const rIn = Math.max(1, rEdge - A.capH - 0.7), wide = Math.max(...A.spans) > 1.5;
+  const B = fitBlock(p, font, labelLines(p), { rTop: topTxt || wide ? rIn : rEdge, rBot: botTxt || wide ? rIn : rEdge });
+  if (B) warnings.push(...strokeWarning(p, font, Math.min(...B.hs), 'Label'));
+  const contours = [...A.contours, ...(B ? blockContours(B).map((c) => c.map(([x, y]) => [x, y + B.dy])) : [])];
+  const texts = [];
+  if (contours.length) {
+    texts.push(raise(p, contours).translate(0, 0, d.faceZ));
+    if (full && p.doubleSided) texts.push(backCopy(texts[0]));
+  }
+  return { plate, texts, lift: full ? Math.max(d.faceZ, d.rh) : 0, warnings };
+}
+// Round tube swept along the handle centreline (in the z = 0 plane), ends buried in the body.
+function handleTube({ R, rh, w, top }) {
+  const y0 = R * 0.35, rc = Math.max(rh * 1.15, Math.min(w * 0.6, (top - y0) * 0.6)), c = Math.min(rc, w), N = 14, S = 40;
+  const path = [[w, y0]];
+  for (let i = 0; i <= N; i++) { const a = i / N * Math.PI / 2; path.push([w - c + c * Math.cos(a), top - rc + rc * Math.sin(a)]); }
+  for (const [x, y] of path.slice().reverse()) if (x > 1e-6) path.push([-x, y]);
+  const pos = [], idx = [], n = path.length;
+  path.forEach(([x, y], i) => {
+    const a = path[Math.max(0, i - 1)], b = path[Math.min(n - 1, i + 1)];
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]), nx = (b[1] - a[1]) / l, ny = -(b[0] - a[0]) / l; // in-plane normal
+    for (let j = 0; j < S; j++) { const q = j / S * 2 * Math.PI; pos.push(x + nx * rh * Math.cos(q), y + ny * rh * Math.cos(q), rh * Math.sin(q)); }
+  });
+  for (let i = 0; i < n - 1; i++) for (let j = 0; j < S; j++) {
+    const a = i * S + j, b = i * S + (j + 1) % S; idx.push(a, b, a + S, b, b + S, a + S);
+  }
+  for (let j = 1; j < S - 1; j++) { const e = (n - 1) * S; idx.push(0, j + 1, j, e, e + j, e + j + 1); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3)); g.setIndex(new THREE.BufferAttribute(new Uint32Array(idx), 1));
+  if (meshVolume(g) < 0) flipWinding(g);
+  return g;
+}
+
 async function generate(p) {
   const font = await getFont(p.font);
-  const t = plateThickness(p);
-  const plate = buildPlate(p, t);
-  const text = buildText(p, font, plate.faceZ, t);
-  return { t, plate: plate.geo, text: text.geo, warnings: text.warnings };
+  if (isPlate(p)) {
+    const t = plateThickness(p);
+    const plate = buildPlate(p, t);
+    const text = buildText(p, font, plate.faceZ, t);
+    return { t, plate: loopDirs(p).length ? await addPlateLoops(p, plate, t) : plate.geo, text: text.geo, warnings: text.warnings };
+  }
+  const { plate, texts, lift, warnings } = await (isDumbbell(p) ? buildDumbbell : buildKettlebell)(p, font);
+  const text = texts.length ? mergeGeos(texts) : null;
+  // Centre on the bed in x/y and stand on z = 0 (on the raised back text if there is any).
+  plate.computeBoundingBox();
+  const c = plate.boundingBox.getCenter(new THREE.Vector3());
+  for (const g of [plate, text]) if (g) g.translate(-c.x, -c.y, lift + (p.profile === 'full' && p.doubleSided && text ? p.textHeight : 0));
+  return { plate, text, warnings };
 }
 
 // ---------------------------------------------------------------- export
@@ -658,8 +956,8 @@ function build3MF(p, res, name) {
 <metadata name="Title">${name}</metadata>
 <metadata name="Application">Plate Forge</metadata>
 <resources>
-<basematerials id="1"><base name="Plate" displaycolor="${hex8(p.plateColor)}"/><base name="Text" displaycolor="${hex8(p.textColor)}"/></basematerials>
-<object id="2" type="model" name="${name} plate" pid="1" pindex="0">${meshXml(res.plate)}</object>
+<basematerials id="1"><base name="Body" displaycolor="${hex8(p.plateColor)}"/><base name="Text" displaycolor="${hex8(p.textColor)}"/></basematerials>
+<object id="2" type="model" name="${name} body" pid="1" pindex="0">${meshXml(res.plate)}</object>
 ${res.text ? `<object id="3" type="model" name="${name} text" pid="1" pindex="1">${meshXml(res.text)}</object>` : ''}
 <object id="4" type="model" name="${name}"><components><component objectid="2"/>${res.text ? '<component objectid="3"/>' : ''}</components></object>
 </resources>
@@ -671,7 +969,7 @@ ${res.text ? `<object id="3" type="model" name="${name} text" pid="1" pindex="1"
     '3D/3dmodel.model': strToU8(model),
   });
 }
-const baseName = (p) => `plate_${fmt(p.weight)}${p.unit}`;
+const baseName = (p) => `${kindOf(p)}_${fmt(p.weight)}${p.unit}`;
 async function download(data, filename, type = 'application/octet-stream') {
   const dl = await downloadsP;
   if (dl) {
@@ -714,9 +1012,12 @@ function displayGeo(g) {
   // smooth normals for the lathe sides: recompute via crease-free approach is overkill; flat is fine at 192 segments
   return d;
 }
+let viewD = 45; // size the camera frames
 function setView(kind) {
-  const D = plateDiameter(state);
+  const D = viewD;
   if (kind === 'top') camera.position.set(0, -0.001, D * 2.1);
+  else if (isKettlebell(state)) camera.position.set(D * 0.35, -D * 0.75, D * 1.45); // steeper, to see through the handle
+  else if (isDumbbell(state)) camera.position.set(D * 0.2, -D * 0.95, D * 1.3);
   else camera.position.set(D * 0.15, -D * 1.35, D * 1.05);
   controls.target.set(0, 0, 0); controls.update();
 }
@@ -731,7 +1032,7 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', updateBg);
 // ---------------------------------------------------------------- UI
 const controlsEl = document.getElementById('controls');
 const inputs = {};
-const fieldEls = [];
+const fieldEls = [], sectionEls = [];
 for (const sec of SCHEMA) {
   const d = document.createElement('details'); if (sec.open) d.open = true;
   d.innerHTML = `<summary>${sec.title}</summary>`;
@@ -762,7 +1063,7 @@ for (const sec of SCHEMA) {
       refreshVisibility(); schedule();
     });
   }
-  controlsEl.appendChild(d);
+  controlsEl.appendChild(d); sectionEls.push(d);
 }
 function syncInputs() {
   for (const [k, inp] of Object.entries(inputs)) {
@@ -771,20 +1072,38 @@ function syncInputs() {
   }
   refreshVisibility(); highlightPreset();
 }
-function refreshVisibility() { for (const { f, el } of fieldEls) el.style.display = !f.show || f.show(state) ? '' : 'none'; }
+function refreshVisibility() {
+  for (const { f, el } of fieldEls) el.style.display = !f.show || f.show(state) ? '' : 'none';
+  for (const d of sectionEls) d.style.display = [...d.querySelector('.fields').children].some((c) => c.style.display !== 'none') ? '' : 'none';
+}
 
-const presetsEl = document.getElementById('presets');
-const chipEls = PRESETS.map((pr) => {
-  const b = document.createElement('button'); b.className = 'chip';
-  b.innerHTML = `<span class="sw" style="background:${pr.plate}"></span>${fmt(pr.w)} kg`;
-  b.onclick = () => { Object.assign(state, presetOverrides(pr)); syncInputs(); schedule(true); };
-  presetsEl.appendChild(b); return b;
+const modesEl = document.getElementById('modes'), presetsEl = document.getElementById('presets');
+const applyPreset = (pr) => { Object.assign(state, presetOverrides(pr, kindOf(state))); syncInputs(); schedule(true); };
+const modeEls = Object.entries(KINDS).map(([kind, K]) => {
+  const b = document.createElement('button'); b.type = 'button'; b.textContent = K.label;
+  b.onclick = () => { if (kindOf(state) === kind) return; state.kind = kind; applyPreset(K.presets.find((pr) => pr.w === K.start)); };
+  modesEl.appendChild(b); return [kind, b];
 });
-function highlightPreset() { PRESETS.forEach((pr, i) => chipEls[i].classList.toggle('on', state.unit === 'kg' && state.weight === pr.w)); }
+let chipKind = null, chipEls = [];
+function highlightPreset() {
+  const kind = kindOf(state), presets = KINDS[kind].presets;
+  if (chipKind !== kind) {
+    chipKind = kind;
+    chipEls = presets.map((pr) => {
+      const b = document.createElement('button'); b.className = 'chip';
+      b.innerHTML = `<span class="sw" style="background:${pr.plate}"></span>${fmt(pr.w)} kg`;
+      b.onclick = () => applyPreset(pr);
+      return b;
+    });
+    presetsEl.replaceChildren(...chipEls);
+  }
+  for (const [k, b] of modeEls) b.setAttribute('aria-pressed', k === kind);
+  presets.forEach((pr, i) => chipEls[i].classList.toggle('on', state.unit === 'kg' && state.weight === pr.w));
+}
 
 const statusEl = document.getElementById('status'), warnEl = document.getElementById('warn'), statsEl = document.getElementById('stats');
 const setStatus = (s) => statusEl.textContent = s;
-let timer = null, lastRes = null, lastD = null, gen = 0;
+let timer = null, lastRes = null, lastFrame = null, gen = 0;
 function schedule(now) { clearTimeout(timer); timer = setTimeout(rebuild, now ? 0 : 120); }
 async function rebuild() {
   const my = ++gen;
@@ -798,12 +1117,16 @@ async function rebuild() {
     plateMesh.geometry.dispose(); plateMesh.geometry = displayGeo(res.plate);
     textMesh.geometry.dispose(); textMesh.geometry = res.text ? displayGeo(res.text) : new THREE.BufferGeometry();
     plateMat.color.set(p.plateColor); textMat.color.set(p.textColor);
-    const D = plateDiameter(p);
-    if (lastD !== D) { lastD = D; setView('iso'); }
+    res.plate.computeBoundingBox();
+    const size = res.plate.boundingBox.getSize(new THREE.Vector3());
+    const frame = [kindOf(p), p.loop, isPlate(p) ? plateDiameter(p) : 0].join();
+    if (lastFrame !== frame) { lastFrame = frame; viewD = Math.max(size.x, size.y) * (isPlate(p) ? 1 : 1.2); setView('iso'); }
     warnEl.style.display = res.warnings.length ? 'block' : 'none'; warnEl.textContent = res.warnings.join(' ');
     const vol = meshVolume(res.plate) + (res.text ? meshVolume(res.text) : 0);
     const kg = toKg(p);
-    statsEl.innerHTML = `<span>Diameter</span><b>${fmt(D, 1)} mm</b><span>Thickness</span><b>${fmt(res.t, 2)} mm</b>` +
+    statsEl.innerHTML = (isPlate(p)
+      ? `<span>Diameter</span><b>${fmt(plateDiameter(p), 1)} mm</b><span>Thickness</span><b>${fmt(res.t, 2)} mm</b>`
+      : `<span>Size</span><b>${[size.x, size.y, size.z].map((v) => fmt(v, 1)).join(' × ')} mm</b>`) +
       `<span>Weight</span><b>${fmt(p.weight)} ${p.unit}${p.unit === 'lb' ? ` (${fmt(kg, 2)} kg)` : ''}</b>` +
       `<span>PLA @100%</span><b>≈ ${fmt(vol * 1.24 / 1000, 1)} g</b>`;
     setStatus(`Generated in ${Math.round(performance.now() - t0)} ms`);
@@ -816,7 +1139,7 @@ document.getElementById('ex3mf').onclick = () => { if (!lastRes) return; const {
 document.getElementById('exstl').onclick = () => { if (!lastRes) return; const { p, res } = lastRes; download(stlBinary([res.plate, res.text]), baseName(p) + '.stl', 'model/stl'); };
 document.getElementById('exstl2').onclick = () => {
   if (!lastRes) return; const { p, res } = lastRes;
-  const files = { [baseName(p) + '_plate.stl']: stlBinary([res.plate]) };
+  const files = { [baseName(p) + '_body.stl']: stlBinary([res.plate]) };
   if (res.text) files[baseName(p) + '_text.stl'] = stlBinary([res.text]);
   download(zipSync(files, { level: 6 }), baseName(p) + '_stl.zip', 'application/zip');
 };
@@ -824,13 +1147,14 @@ document.getElementById('exset').onclick = async (ev) => {
   const btn = ev.currentTarget; btn.disabled = true;
   try {
     const files = {};
-    for (const pr of PRESETS) {
+    const kind = kindOf(state);
+    for (const pr of KINDS[kind].presets) {
       setStatus(`Building ${fmt(pr.w)} kg…`);
-      const p = { ...state, ...presetOverrides(pr) };
+      const p = { ...state, ...presetOverrides(pr, kind) };
       const res = await generate(p);
       files[baseName(p) + '.3mf'] = build3MF(p, res, baseName(p));
     }
-    download(zipSync(files, { level: 0 }), 'plate_set.zip', 'application/zip');
+    download(zipSync(files, { level: 0 }), kind + '_set.zip', 'application/zip');
     setStatus('Set exported');
   } catch (e) { setStatus('Error: ' + e.message); }
   btn.disabled = false;
